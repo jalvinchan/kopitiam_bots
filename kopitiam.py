@@ -74,6 +74,15 @@ def reply_reason(text, reply_to_bot_id, bot):
     return "jump-in"
 
 
+def message_key(msg):
+    """Identity of a human message that is the same for every bot's poller.
+
+    Not message_id: in the live group each bot received a different message_id for the
+    same message, so (chat_id, message_id) never matched (log showed one message 3 times).
+    """
+    return (msg["chat"]["id"], (msg.get("from") or {}).get("id"), msg.get("date"), msg["text"])
+
+
 def chain_targets(reply_text, speaker, bots, slots_left):
     """Other bots named or tagged in a bot reply, limited to the chain slots left."""
     if slots_left <= 0:
@@ -314,7 +323,7 @@ class Relay:
         if sender.get("is_bot"):
             return
         with self.lock:
-            key = (chat_id, msg["message_id"])
+            key = message_key(msg)
             if key in self.seen:  # every bot receives the same message
                 return
             if len(self.seen_order) == self.seen_order.maxlen:

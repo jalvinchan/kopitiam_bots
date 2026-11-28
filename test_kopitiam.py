@@ -238,3 +238,65 @@ def test_reply_reason():
     assert reply_reason("hi Auntie", None, A) == "name"
     assert reply_reason("hello", 3, L) == "reply-to"
     assert reply_reason("hello", None, K) == "jump-in"
+
+
+# --- one human message seen by every bot's poller ---
+
+
+def make_relay(monkeypatch, replies):
+    """Relay with fake replies. `replies[bot.name]` is the text that bot sends."""
+    from kopitiam import Relay
+
+    settings = dict(
+        allowed_chat_ids=[-1], jump_in_chance=0.0, max_chain=2, max_tokens=10,
+        history_size=30, daily_call_cap=100, user_msgs_per_min=100,
+    )
+    relay = Relay({"settings": settings}, BOTS, "deepseek", "key")
+    sent = []
+
+    def fake_reply(bot, chat_id):
+        sent.append(bot.name)
+        return replies[bot.name]
+
+    monkeypatch.setattr(relay, "reply", fake_reply)
+    return relay, sent
+
+
+def update_for_poller(message_id):
+    """Same human message as one bot's getUpdates delivers it (message_id differs per bot)."""
+    return {"message": {
+        "message_id": message_id, "date": 1000, "text": "@auntie_bot what do you think of ah lian?",
+        "chat": {"id": -1, "type": "group"}, "from": {"id": 7, "is_bot": False, "first_name": "Ali"},
+    }}
+
+
+def test_three_pollers_one_message_replies_once_within_cap(monkeypatch):
+    # Every reply tags the other two bots, so chaining is always possible.
+    replies = {
+        "Kaypoh": "@auntie_bot @ahlian_bot wah",
+        "Auntie": "@kaypoh_bot @ahlian_bot aiyo",
+        "Ah Lian": "@kaypoh_bot @auntie_bot eh",
+    }
+    relay, sent = make_relay(monkeypatch, replies)
+    for message_id in (11, 22, 33):
+        relay.handle_update(update_for_poller(message_id))
+    # direct: Auntie (tag) + Ah Lian (name) = 2, plus max_chain 2
+    assert len(sent) <= 4
+    assert relay.history.render(-1).count("Ali:") == 1
+
+
+def test_same_message_id_twice_is_still_handled_once(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
+    relay.handle_update(update_for_poller(11))
+    relay.handle_update(update_for_poller(11))
+    assert sent == ["Auntie", "Ah Lian"]
+
+
+def test_two_different_messages_are_both_handled(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
+    first = update_for_poller(11)
+    second = update_for_poller(12)
+    second["message"]["date"] = 1005
+    relay.handle_update(first)
+    relay.handle_update(second)
+    assert len(sent) == 4
