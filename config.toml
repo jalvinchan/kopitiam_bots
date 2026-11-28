@@ -16,7 +16,7 @@ daily_call_cap = 300     # LLM calls per day for each group chat; resets at loca
 user_msgs_per_min = 10   # per user; extra messages are ignored
 
 # Fun features. Each has an on/off switch; all their LLM calls count toward the group's daily_call_cap.
-reactions = true         # a character may react with an emoji to a message nobody answers
+reactions = false         # a character may react with an emoji to a message nobody answers
 reaction_chance = 0.15   # chance per such message
 openers = true           # a character starts a chat when a group has been quiet
 quiet_hours = 3          # quiet for this long (hours)...
