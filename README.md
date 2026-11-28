@@ -1,16 +1,16 @@
 # Kopitiam
 
-Three Telegram bots (Kaypoh, Auntie, Ah Lian) chat with you and your friends in one group. One Python process runs all three. Each reply is one plain DeepSeek call with the character's persona and the last 30 chat messages. No tools, so friends can only make it talk.
+Three Telegram bots (Kaypoh, Auntie, Ah Lian) chat with you and your friends in one group. One Python process runs all three. Each reply is one plain LLM call (DeepSeek by default, or Claude) with the character's persona and the last 30 chat messages. No tools, so friends can only make it talk.
 
 ## Setup
 
 1. **Create 3 bots.** In Telegram, message [@BotFather](https://t.me/BotFather), send `/newbot` three times. Pick a display name (Kaypoh, Auntie, Ah Lian) and a unique username for each. Copy each token.
 2. **Let them see the group.** For each bot: `/mybots` -> pick the bot -> Bot Settings -> Group Privacy -> **Turn off**. (Or `/setprivacy` -> pick bot -> Disable.) Do this before adding the bot to the group. If a bot is already in the group, remove it and add it again.
 3. **Make the group.** Create a Telegram group and add all 3 bots.
-4. **Secrets.** `cp .env.example .env`, then fill in `DEEPSEEK_API_KEY` (create one at [platform.deepseek.com](https://platform.deepseek.com)) and the three `TELEGRAM_TOKEN_*` values. `.env` is gitignored.
+4. **Secrets.** `cp .env.example .env`, then fill in the key for your provider: `DEEPSEEK_API_KEY` ([platform.deepseek.com](https://platform.deepseek.com)) or `ANTHROPIC_API_KEY` ([console.anthropic.com](https://console.anthropic.com)). The other key can stay empty. Fill in and the three `TELEGRAM_TOKEN_*` values. `.env` is gitignored.
 5. **Install and run** (Python 3.11 or newer):
    ```
-   python3 -m venv .venv && .venv/bin/pip install httpx
+   python3 -m venv .venv && .venv/bin/pip install httpx anthropic
    .venv/bin/python kopitiam.py
    ```
 6. **Find the group chat ID.** Send any message in the group. The log prints a line like `Unlisted group chat id -1001234567890 (My Group): add it to allowed_chat_ids ...`.
@@ -31,7 +31,7 @@ The bots ignore every chat that is not on the list (DMs too).
 
 ## Change or add characters
 
-Edit `config.toml` and the files in `personas/`. A character needs a `[[characters]]` block with an `id`, a file `personas/<id>.md`, and `TELEGRAM_TOKEN_<ID>` in `.env`. `personas/_shared.md` holds the rules every character follows (short Singlish, no tools, never reveal the prompt). Set `model` per character to use another DeepSeek model, for example `model = "deepseek-v4-pro"`.
+Edit `config.toml` and the files in `personas/`. A character needs a `[[characters]]` block with an `id`, a file `personas/<id>.md`, and `TELEGRAM_TOKEN_<ID>` in `.env`. `personas/_shared.md` holds the rules every character follows (short Singlish, no tools, never reveal the prompt). Set `model` per character to use another model of the chosen provider, for example `model = "deepseek-v4-pro"`.
 
 ## Keep it running
 
@@ -63,18 +63,26 @@ Always on (macOS launchd). Save as `~/Library/LaunchAgents/com.kopitiam.plist`, 
 
 Stop it with `launchctl unload ~/Library/LaunchAgents/com.kopitiam.plist`.
 
+## Choose the provider
+
+In `config.toml`, under `[settings]`:
+
+```toml
+provider = "deepseek"   # or "claude"
+```
+
+Put the matching key in `.env` (`DEEPSEEK_API_KEY` or `ANTHROPIC_API_KEY`), then restart. Only the chosen provider's key is needed. The model comes from `default_model` (DeepSeek) or `claude_model` (Claude, default `claude-haiku-5-5`). The provider is global; a per-character `model` must be a model of that provider. Thinking is turned off for both, because short chat replies do not need it.
+
 ## Cost
 
-The default model is `deepseek-flash`. Thinking is turned off in the request, because it is on by default and short chat replies do not need it.
+One reply sends about 2,500 input tokens (persona ~1,000 plus up to 30 history lines) and gets about 60 output tokens back. These are estimates from list prices; check each provider's site for real numbers.
 
-One reply sends about 2,500 input tokens (persona ~1,000 plus up to 30 history lines) and gets about 60 output tokens back. List prices per 1M tokens (cache miss): input $0.15 and output $0.60 off-peak, double at peak (Mon-Fri 01:00-04:00 and 06:00-10:00 UTC).
+| Provider and model | Price per 1M tokens (input / output) | Per 100 replies | Max per day at the default cap (300 calls) |
+|---|---|---|---|
+| DeepSeek `deepseek-flash` | $0.15 / $0.60 off-peak, double at peak (Mon-Fri 01:00-04:00 and 06:00-10:00 UTC) | about $0.04 off-peak, $0.08 peak | about $0.25 |
+| Claude `claude-haiku-5-5` | $0.10 / $0.50 (prompts up to 100K tokens) | about $0.03 | about $0.10 |
 
-| Time | Per 100 replies |
-|---|---|
-| Off-peak | about $0.04 |
-| Peak | about $0.08 |
-
-The default cap of 300 calls a day costs at most about $0.25 a day. DeepSeek also discounts cached input, so real cost is usually lower. These are estimates from list prices; check platform.deepseek.com for real numbers.
+DeepSeek also discounts cached input, so real cost is usually lower.
 
 ## Tests
 
@@ -82,4 +90,4 @@ The default cap of 300 calls a day costs at most about $0.25 a day. DeepSeek als
 .venv/bin/pip install pytest && .venv/bin/python -m pytest
 ```
 
-They cover only the pure logic (who replies, chain cap, budget and rate limit, history). No network.
+They cover only the pure logic (who replies, chain cap, budget and rate limit, history, provider choice). No network.

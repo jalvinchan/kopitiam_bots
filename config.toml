@@ -3,7 +3,9 @@
 # relay, send a message in your group, and read the ID from the log.
 allowed_chat_ids = []
 
-default_model = "deepseek-flash"
+provider = "deepseek"            # "deepseek" or "claude"; only that provider's key is needed in .env
+default_model = "deepseek-flash" # used when provider = "deepseek"
+claude_model = "claude-haiku-5-5" # used when provider = "claude"
 max_tokens = 300
 history_size = 30        # messages kept per group and fed to every call
 jump_in_chance = 0.10    # chance a character joins in on a human message that names nobody
@@ -13,7 +15,7 @@ user_msgs_per_min = 10   # per user; extra messages are ignored
 
 # One block per character. "id" names the files: personas/<id>.md and
 # TELEGRAM_TOKEN_<ID> in .env. To swap a character, change the block and the persona file.
-# Optional per-character "model" (e.g. "deepseek-v4-pro").
+# Optional per-character "model" (e.g. "deepseek-v4-pro"); it must belong to the chosen provider.
 # "aliases": plain-text names that also make the character reply (case-insensitive,
 # whole word, so "ah lian" matches but "lianxi" does not). @username always works too.
 

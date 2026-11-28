@@ -4,7 +4,9 @@ import random
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
-from kopitiam import Budget, History, chain_targets, clean_reply, is_named, mentions, pick_responders, run_chain
+import pytest
+
+from kopitiam import Budget, History, chain_targets, clean_reply, is_named, mentions, pick_provider, pick_responders, run_chain
 
 K = SimpleNamespace(name="Kaypoh", username="kaypoh_bot", bot_id=1, aliases=("Kaypoh",))
 A = SimpleNamespace(name="Auntie", username="auntie_bot", bot_id=2, aliases=("Auntie", "Aunty"))
@@ -207,3 +209,25 @@ def test_clean_reply_strips_name_prefix_and_caps_length():
     assert clean_reply("Auntie: eat already?", "Auntie") == "eat already?"
     assert clean_reply("  hello  ", "Auntie") == "hello"
     assert len(clean_reply("x" * 5000, "Auntie")) == 1000
+
+
+# --- provider choice ---
+
+
+def test_provider_defaults_to_deepseek():
+    assert pick_provider({"default_model": "deepseek-flash"}) == ("deepseek", "DEEPSEEK_API_KEY", "deepseek-flash")
+
+
+def test_provider_claude_uses_anthropic_key_and_haiku_default():
+    settings = {"provider": "claude", "default_model": "deepseek-flash"}
+    assert pick_provider(settings) == ("claude", "ANTHROPIC_API_KEY", "claude-haiku-5-5")
+
+
+def test_provider_claude_model_can_be_overridden():
+    settings = {"provider": "claude", "default_model": "deepseek-flash", "claude_model": "claude-sonnet-5-5"}
+    assert pick_provider(settings)[2] == "claude-sonnet-5-5"
+
+
+def test_unknown_provider_is_rejected():
+    with pytest.raises(ValueError):
+        pick_provider({"provider": "openai", "default_model": "x"})

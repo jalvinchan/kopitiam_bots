@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Kopitiam: one process that runs several persona bots in Telegram group chats.
 
-Each bot long-polls Telegram on its own token. Replies are one plain DeepSeek call
-each (no tools). The relay keeps its own chat history because Telegram does not
+Each bot long-polls Telegram on its own token. Replies are one plain LLM call
+(DeepSeek or Claude, set by `provider` in config.toml) each (no tools). The relay keeps its own chat history because Telegram does not
 deliver bot messages to other bots.
 """
 
@@ -151,6 +151,19 @@ class Budget:
         return "closed"
 
 
+PROVIDER_KEYS = {"deepseek": "DEEPSEEK_API_KEY", "claude": "ANTHROPIC_API_KEY"}
+CLAUDE_MODEL = "claude-haiku-5-5"
+
+
+def pick_provider(settings):
+    """Return (provider, key env var, default model) from config settings. Default: deepseek."""
+    provider = settings.get("provider", "deepseek")
+    if provider not in PROVIDER_KEYS:
+        raise ValueError(f"provider must be one of {sorted(PROVIDER_KEYS)}, got {provider!r}")
+    default_model = settings["default_model"] if provider == "deepseek" else settings.get("claude_model", CLAUDE_MODEL)
+    return provider, PROVIDER_KEYS[provider], default_model
+
+
 def clean_reply(text, name):
     """Strip a leading 'Name:' the model may add, and cap the length."""
     text = text.strip()
@@ -159,7 +172,7 @@ def clean_reply(text, name):
 
 
 # --------------------------------------------------------------------------
-# Telegram + DeepSeek plumbing (not unit tested; needs the network)
+# Telegram + LLM plumbing (not unit tested; needs the network)
 # --------------------------------------------------------------------------
 
 
@@ -204,7 +217,7 @@ def load_env(path):
             os.environ.setdefault(key.strip(), value.strip().strip("'\""))
 
 
-def load_bots(config):
+def load_bots(config, default_model):
     shared = (HERE / "personas" / "_shared.md").read_text()
     bots = []
     for c in config["characters"]:
@@ -217,7 +230,7 @@ def load_bots(config):
             Bot(
                 id=c["id"],
                 name=c["name"],
-                model=c.get("model", config["settings"]["default_model"]),
+                model=c.get("model", default_model),
                 closed_line=c["closed_line"],
                 persona=shared + "\n\n" + persona,
                 token=token,
@@ -228,18 +241,25 @@ def load_bots(config):
 
 
 class Relay:
-    def __init__(self, config, bots, api_key):
+    def __init__(self, config, bots, provider, api_key):
         s = config["settings"]
         self.allowed = set(s["allowed_chat_ids"])
         self.chance = s["jump_in_chance"]
         self.max_chain = s["max_chain"]
         self.max_tokens = s["max_tokens"]
         self.bots = bots
-        self.llm = httpx.Client(
-            base_url="https://api.deepseek.com",
-            headers={"Authorization": f"Bearer {api_key}"},
-            timeout=60,
-        )
+        if provider == "deepseek":
+            self.llm = httpx.Client(
+                base_url="https://api.deepseek.com",
+                headers={"Authorization": f"Bearer {api_key}"},
+                timeout=60,
+            )
+            self.complete = self.complete_deepseek
+        else:
+            import anthropic  # only needed for the claude provider
+
+            self.llm = anthropic.Anthropic(api_key=api_key, timeout=60)
+            self.complete = self.complete_claude
         self.history = History(s["history_size"])
         self.budget = Budget(s["daily_call_cap"], s["user_msgs_per_min"])
         self.rng = random.Random()
@@ -328,21 +348,34 @@ class Relay:
             f"{self.history.render(chat_id)}\n\n"
             f"Write {bot.name}'s next message. Reply with the message text only."
         )
+        text = self.complete(bot.model, self.system_prompt(bot), prompt)
+        return clean_reply(text, bot.name) or None
+
+    def complete_deepseek(self, model, system, prompt):
         resp = self.llm.post(
             "/chat/completions",
             json={
-                "model": bot.model,
+                "model": model,
                 "max_tokens": self.max_tokens,
                 "messages": [
-                    {"role": "system", "content": self.system_prompt(bot)},
+                    {"role": "system", "content": system},
                     {"role": "user", "content": prompt},
                 ],
                 "thinking": {"type": "disabled"},  # thinking is on by default; short chat replies do not need it
             },
         )
         resp.raise_for_status()
-        text = resp.json()["choices"][0]["message"].get("content") or ""
-        return clean_reply(text, bot.name) or None
+        return resp.json()["choices"][0]["message"].get("content") or ""
+
+    def complete_claude(self, model, system, prompt):
+        resp = self.llm.messages.create(
+            model=model,
+            max_tokens=self.max_tokens,
+            system=system,
+            messages=[{"role": "user", "content": prompt}],
+            thinking={"type": "disabled"},  # allowed on Haiku 5.5 at effort high or below; short chat replies do not need it
+        )
+        return "".join(b.text for b in resp.content if b.type == "text")
 
     def send(self, bot, chat_id, text):
         try:
@@ -358,12 +391,13 @@ def main():
     load_env(HERE / ".env")
     with open(HERE / "config.toml", "rb") as f:
         config = tomllib.load(f)
-    api_key = os.environ.get("DEEPSEEK_API_KEY")
+    provider, key_var, default_model = pick_provider(config["settings"])
+    api_key = os.environ.get(key_var)
     if not api_key:
-        sys.exit("Missing DEEPSEEK_API_KEY in .env")
+        sys.exit(f"Missing {key_var} in .env (provider = {provider!r})")
 
-    bots = load_bots(config)
-    relay = Relay(config, bots, api_key)
+    bots = load_bots(config, default_model)
+    relay = Relay(config, bots, provider, api_key)
     for bot in bots:
         relay.api[bot.id] = Telegram(bot.token)
         me = relay.api[bot.id].call("getMe")
