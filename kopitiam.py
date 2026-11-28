@@ -315,23 +315,23 @@ def reply_label(name, quoted, bots, max_quote=200):
 
 
 class Budget:
-    """Per-day API call cap and per-user rate limit. `now` returns a local datetime."""
+    """Per-day API call cap for each group chat, and per-user rate limit. `now` returns a local datetime."""
 
     def __init__(self, daily_cap, per_user_per_min, now=datetime.now):
         self.daily_cap = daily_cap
         self.per_user_per_min = per_user_per_min
         self.now = now
         self.day = now().date()
-        self.calls = 0
-        self.closed_announced = False
+        self.calls = {}  # chat_id -> calls made today
+        self.closed_announced = set()  # chats that already got the closed line today
         self.user_times = {}
 
     def _roll_day(self):
         today = self.now().date()
         if today != self.day:
             self.day = today
-            self.calls = 0
-            self.closed_announced = False
+            self.calls = {}
+            self.closed_announced = set()
 
     def allow_user(self, user_id):
         """Record a human message; False if the user is over the per-minute limit."""
@@ -344,19 +344,19 @@ class Budget:
         self.user_times[user_id] = recent
         return True
 
-    def remaining(self):
-        """API calls left today."""
+    def remaining(self, chat_id):
+        """API calls left today for this chat."""
         self._roll_day()
-        return max(0, self.daily_cap - self.calls)
+        return max(0, self.daily_cap - self.calls.get(chat_id, 0))
 
-    def take_call(self):
-        """Ask to make one API call: 'ok', 'announce' (cap just hit, say closed once), or 'closed'."""
+    def take_call(self, chat_id):
+        """Ask to make one API call for this chat: 'ok', 'announce' (cap just hit, say closed once), or 'closed'."""
         self._roll_day()
-        if self.calls < self.daily_cap:
-            self.calls += 1
+        if self.calls.get(chat_id, 0) < self.daily_cap:
+            self.calls[chat_id] = self.calls.get(chat_id, 0) + 1
             return "ok"
-        if not self.closed_announced:
-            self.closed_announced = True
+        if chat_id not in self.closed_announced:
+            self.closed_announced.add(chat_id)
             return "announce"
         return "closed"
 
@@ -638,7 +638,7 @@ class Relay:
     # -- one reply ---------------------------------------------------------
 
     def reply(self, bot, chat_id, instruction=None):
-        status = self.budget.take_call()
+        status = self.budget.take_call(chat_id)
         if status == "closed":
             return None
         if status == "announce":
@@ -684,7 +684,7 @@ class Relay:
             if not should_open(
                 now, self.last_activity[chat_id], self.quiet_hours, self.active_hours,
                 self.opener_counts.get(chat_id), self.openers_per_day,
-            ) or self.budget.remaining() < 1:
+            ) or self.budget.remaining(chat_id) < 1:
                 return
             self.opener_counts.add(chat_id)
             self.last_activity[chat_id] = now  # spaces out tries if the call fails
@@ -706,7 +706,7 @@ class Relay:
         speaker = self.rng.choice(self.bots)
         if chat_id in self.debating:
             self.say_fixed(speaker, chat_id, speaker.busy_line)
-        elif self.budget.remaining() < self.debate_rounds * len(self.bots):
+        elif self.budget.remaining(chat_id) < self.debate_rounds * len(self.bots):
             self.say_fixed(speaker, chat_id, speaker.refuse_line)
         else:
             self.debating.add(chat_id)
@@ -742,9 +742,9 @@ class Relay:
     def update_notes(self, chat_id):
         """One LLM call per character: rewrite its notes about the humans. Needs a free call for each."""
         for bot in self.bots:
-            if self.budget.remaining() < 1:
+            if self.budget.remaining(chat_id) < 1:
                 return
-            self.budget.take_call()
+            self.budget.take_call(chat_id)
             old = self.notes.get(chat_id, {}).get(bot.id, [])
             prompt = (
                 "Group chat so far (newest last):\n"

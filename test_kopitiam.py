@@ -172,9 +172,19 @@ class Clock:
 def test_daily_cap_announces_once_then_silent_then_resets_at_midnight():
     clock = Clock(datetime(2026, 1, 1, 23, 0))
     b = Budget(daily_cap=2, per_user_per_min=10, now=clock)
-    assert [b.take_call() for _ in range(5)] == ["ok", "ok", "announce", "closed", "closed"]
+    assert [b.take_call(-1) for _ in range(5)] == ["ok", "ok", "announce", "closed", "closed"]
     clock.t = datetime(2026, 1, 2, 0, 1)
-    assert b.take_call() == "ok"
+    assert b.take_call(-1) == "ok"
+
+
+def test_daily_cap_is_counted_per_group():
+    clock = Clock(datetime(2026, 1, 1, 23, 0))
+    b = Budget(daily_cap=2, per_user_per_min=10, now=clock)
+    assert [b.take_call(-1) for _ in range(3)] == ["ok", "ok", "announce"]
+    assert b.remaining(-1) == 0 and b.remaining(-2) == 2
+    assert [b.take_call(-2) for _ in range(3)] == ["ok", "ok", "announce"]  # group 2 gets its own closed line
+    clock.t = datetime(2026, 1, 2, 0, 1)
+    assert b.take_call(-1) == "ok" and b.take_call(-2) == "ok"  # both reset at midnight
 
 
 def test_user_rate_limit_per_minute():
@@ -652,7 +662,7 @@ def test_opener_posts_once_with_instruction_and_respects_daily_limit(monkeypatch
 def test_opener_skips_when_daily_cap_is_used_up(monkeypatch):
     now = [datetime(2026, 11, 26, 12, 0)]
     relay, spoken = opener_relay(monkeypatch, now)
-    relay.budget.calls = relay.budget.daily_cap
+    relay.budget.calls[-1] = relay.budget.daily_cap
     relay.maybe_open(-1)
     assert spoken == []
 
@@ -709,7 +719,7 @@ def test_notes_update_every_n_human_messages_and_reach_the_request(monkeypatch):
     assert prompts == []
     relay.handle_update(human_update(3))
     assert len(prompts) == 3  # one call per character
-    assert relay.budget.calls == 3  # counted in the daily cap
+    assert relay.budget.calls[-1] == 3  # counted in the daily cap
     assert "sensitive" in prompts[0] and "health" in prompts[0]
     assert relay.notes[-1]["auntie"] == ["Ali likes kopi", "Ali has a cat"]
     prompts.clear()
@@ -724,9 +734,9 @@ def test_notes_update_skipped_when_off_or_cap_short(monkeypatch):
     relay.handle_update(human_update(1))
     assert relay.notes == {}
     relay.memory_on = True
-    relay.budget.calls = relay.budget.daily_cap - 1  # only one call left
+    relay.budget.calls[-1] = relay.budget.daily_cap - 1  # only one call left
     relay.handle_update(human_update(2))
-    assert list(relay.notes[-1]) == ["kaypoh"] and relay.budget.remaining() == 0
+    assert list(relay.notes[-1]) == ["kaypoh"] and relay.budget.remaining(-1) == 0
 
 
 # --- group debates ---
@@ -766,7 +776,7 @@ def test_debate_runs_three_rounds_in_turn_then_who_won_poll(monkeypatch):
     relay.run_debate(-1, "kopi vs teh")
     speakers = [n for n, m, _ in calls if m == "sendMessage"]
     assert speakers == ["Kaypoh", "Auntie", "Ah Lian"] * 3
-    assert relay.budget.calls == 9
+    assert relay.budget.calls[-1] == 9
     assert "round 1 of 3" in prompts[0] and "round 3 of 3" in prompts[-1] and "kopi vs teh" in prompts[0]
     assert prompts[-1].count("my side") >= 8  # sees the debate so far
     name, method, poll = calls[-1]
@@ -788,12 +798,12 @@ def test_debate_command_starts_one_and_second_gets_wait_line(monkeypatch):
 def test_debate_refused_when_fewer_than_nine_calls_left(monkeypatch):
     relay, calls = debate_relay(monkeypatch)
     monkeypatch.setattr(relay, "run_debate", lambda chat_id, topic: None)
-    relay.budget.calls = relay.budget.daily_cap - 8
+    relay.budget.calls[-1] = relay.budget.daily_cap - 8
     relay.handle_update(debate_update(1, "/debate kopi vs teh"), K)
     assert relay.debating == set()
     assert [p["text"] for _, _, p in calls] == ["too tired"]
-    assert relay.budget.calls == relay.budget.daily_cap - 8  # the refusal costs no call
-    relay.budget.calls = relay.budget.daily_cap - 9
+    assert relay.budget.calls[-1] == relay.budget.daily_cap - 8  # the refusal costs no call
+    relay.budget.calls[-1] = relay.budget.daily_cap - 9
     relay.handle_update(debate_update(2, "/debate teh"), K)
     assert relay.debating == {-1}
 
@@ -802,3 +812,15 @@ def test_debate_off_is_a_normal_message(monkeypatch):
     relay, calls = debate_relay(monkeypatch, debate=False)
     relay.handle_update(debate_update(1, "/debate kopi"), K)
     assert relay.debating == set()
+
+
+def test_group_at_cap_gets_closed_line_other_group_still_replies(monkeypatch):
+    relay, calls = debate_relay(monkeypatch, daily_call_cap=1)
+    relay.generate = lambda bot, chat_id, instruction=None: "hi"
+    K.closed_line = "closed lah"
+    relay.reply(K, -1)
+    relay.reply(K, -1)  # group -1 is at its cap: closed line
+    relay.reply(K, -1)  # then silent
+    relay.reply(K, -2)  # other group still works
+    texts = [(p["chat_id"], p["text"]) for _, _, p in calls]
+    assert texts == [(-1, "hi"), (-1, "closed lah"), (-2, "hi")]

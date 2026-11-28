@@ -27,7 +27,7 @@ The bots ignore every chat that is not on the list (DMs too).
 
 ## Limits
 
-- `daily_call_cap` (default 300 LLM calls a day). At the cap, one character says its `closed_line` and then everyone is silent until local midnight.
+- `daily_call_cap` (default 300 LLM calls a day for each group chat). When a group hits its cap, one character says its `closed_line` there and then everyone is silent in that group until local midnight. Other groups are not affected.
 - `user_msgs_per_min` (default 10 per person). Extra messages are ignored.
 
 ## Change or add characters
@@ -96,7 +96,7 @@ The relay saves each group's recent history and the first names of people who ha
 
 ## Fun features
 
-Each one has a switch in `config.toml` under `[settings]`. Their LLM calls count toward `daily_call_cap`.
+Each one has a switch in `config.toml` under `[settings]`. Their LLM calls count toward the group's `daily_call_cap`.
 
 ### Emoji reactions
 
@@ -120,7 +120,7 @@ Each one has a switch in `config.toml` under `[settings]`. Their LLM calls count
 
 ### Group debates
 
-`debate = true`. A human message `/debate <topic>` (or `/debate@<one of our bots> <topic>`) starts a debate: 3 rounds, each character speaks once per round in turn, each seeing the debate so far. Then Kaypoh's bot posts a "Who won?" poll with the 3 names. It costs 9 calls, so it is refused (a ready-made in-character line, no LLM call) if fewer than 9 remain in `daily_call_cap`. One debate at a time per group: a second `/debate` gets one in-character "wait lah" line. The lines are `busy_line` and `refuse_line` per character in `config.toml`. `debate_rounds` (default 3) is optional.
+`debate = true`. A human message `/debate <topic>` (or `/debate@<one of our bots> <topic>`) starts a debate: 3 rounds, each character speaks once per round in turn, each seeing the debate so far. Then Kaypoh's bot posts a "Who won?" poll with the 3 names. It costs 9 calls, so it is refused (a ready-made in-character line, no LLM call) if fewer than 9 remain in that group's `daily_call_cap`. One debate at a time per group: a second `/debate` gets one in-character "wait lah" line. The lines are `busy_line` and `refuse_line` per character in `config.toml`. `debate_rounds` (default 3) is optional.
 
 ## Tests
 
