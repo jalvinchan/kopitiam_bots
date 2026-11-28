@@ -122,6 +122,10 @@ Each one has a switch in `config.toml` under `[settings]`. Their LLM calls count
 
 `debate = true`. A human message `/debate <topic>` (or `/debate@<one of our bots> <topic>`) starts a debate: 3 rounds, each character speaks once per round in turn, each seeing the debate so far. Then Kaypoh's bot posts a "Who won?" poll with the 3 names. It costs 9 calls, so it is refused (a ready-made in-character line, no LLM call) if fewer than 9 remain in that group's `daily_call_cap`. One debate at a time per group: a second `/debate` gets one in-character "wait lah" line. The lines are `busy_line` and `refuse_line` per character in `config.toml`. `debate_rounds` (default 3) is optional.
 
+### News
+
+`news_feeds` in `config.toml`: a list of `{ name, url }` RSS feeds (CNA latest news, Straits Times Singapore). A human message `/news` (or `/news@<one of our bots>`) makes Kaypoh gossip about the headlines. The relay, not the model, fetches the feeds (httpx, standard XML parser; the model never picks a URL). It merges them, takes the newest 5 titles with short descriptions (HTML stripped, length capped) and caches them for 30 minutes. Kaypoh gets them as "Headlines (from <source>, fetched <time>): ..." near the end of his request, with an instruction to gossip about one or two and not invent facts. `/news <word>` keeps only titles with that word; if none match, Kaypoh says so in character. If every feed fails, he posts one fixed in-character line (no LLM call) and the relay logs a warning. A `/news` counts as one call toward the group's `daily_call_cap`. Remove `news_feeds` to turn it off. Note: the CNA feed is CNA's general "latest" feed, so it also has world and sport news.
+
 ## Tests
 
 ```
