@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 kopitiam.log*
 state.json*
+config.local.toml

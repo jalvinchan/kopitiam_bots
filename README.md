@@ -14,7 +14,7 @@ Three Telegram bots (Kaypoh, Auntie, Ah Lian) chat with you and your friends in 
    .venv/bin/python kopitiam.py
    ```
 6. **Find the group chat ID.** Send any message in the group. The log prints a line like `Unlisted group chat id -1001234567890 (My Group): add it to allowed_chat_ids ...`.
-7. **Allow the group.** Put the ID in `config.toml`: `allowed_chat_ids = [-1001234567890]`. Restart. Say `@your_kaypoh_bot hello`.
+7. **Allow the group.** Put the ID in `config.local.toml` (see "Config files"): `allowed_chat_ids = [-1001234567890]`. Restart. Say `@your_kaypoh_bot hello`.
 
 The bots ignore every chat that is not on the list (DMs too).
 
@@ -24,6 +24,17 @@ The bots ignore every chat that is not on the list (DMs too).
 - A human message with a word from `group_aliases` (default `all`, `yall`, also `y'all`; whole word, so "all good" counts too) makes every character answer. Bot messages never do this.
 - Otherwise with a 10% chance (`jump_in_chance`) one random character jumps in. At most one.
 - A character's reply can tag another character. That one may answer. At most 2 such bot-to-bot replies follow any human message (`max_chain`).
+
+## Config files
+
+- `config.toml` is in git and holds the defaults. Do not put your own IDs in it.
+- `config.local.toml` is gitignored and optional. It holds only your values, for example:
+  ```toml
+  [settings]
+  allowed_chat_ids = [-1001234567890]
+  reactions = false
+  ```
+- The relay merges the local file on top of the defaults when it starts. Tables merge key by key; lists and single values replace the default. `[[characters]]` blocks merge by `id`, so a `[[characters]]` block with `id = "auntie"` and one more field overrides only that field. No local file: defaults only. The log says which files were loaded (not the values). Restart after a change.
 
 ## Limits
 

@@ -1,7 +1,8 @@
 [settings]
+# Defaults. Your own values (chat IDs, user IDs, ask_run_as...) go in config.local.toml (gitignored), merged on top of this file.
 # Group chat IDs the bots work in (negative numbers). Empty at first: run the
 # relay, send a message in your group, and read the ID from the log.
-allowed_chat_ids = [-1001111111111, -1002222222222]
+allowed_chat_ids = []
 
 provider = "deepseek"            # "deepseek" or "claude"; only that provider's key is needed in .env
 default_model = "deepseek-flash" # used when provider = "deepseek"
@@ -10,13 +11,13 @@ max_tokens = 300
 timezone = "Asia/Singapore" # local time given to the characters with every request
 history_size = 30        # messages kept per group and fed to every call
 jump_in_chance = 0.10    # chance that ONE random character joins in on a human message that names nobody
-group_aliases = ["yall"] # a human message with one of these words makes every character reply
+group_aliases = ["all", "yall"] # a human message with one of these words makes every character reply
 max_chain = 2            # max bot replies triggered by bot messages after one human message
 daily_call_cap = 300     # LLM calls per day for each group chat; resets at local midnight
 user_msgs_per_min = 10   # per user; extra messages are ignored
 
 # Fun features. Each has an on/off switch; all their LLM calls count toward the group's daily_call_cap.
-reactions = false         # a character may react with an emoji to a message nobody answers
+reactions = true          # a character may react with an emoji to a message nobody answers
 reaction_chance = 0.15   # chance per such message
 openers = true           # a character starts a chat when a group has been quiet
 quiet_hours = 3          # quiet for this long (hours)...
@@ -28,12 +29,12 @@ news_feeds = [           # "/news" gossip: the relay fetches these RSS feeds (ne
     { name = "Straits Times", url = "https://www.straitstimes.com/news/singapore/rss.xml" },
 ]
 ask_default = "Kaypoh"   # "/ask <question>": the local claude CLI searches the web; this character retells it
-ask_allowed_user_ids = [111111111] # only these Telegram user IDs may use /ask
+ask_allowed_user_ids = [] # only these Telegram user IDs may use /ask
 ask_per_day = 5          # across all groups; resets at local midnight
 ask_timeout_s = 90
 ask_model = "claude-sonnet-5-5"
-ask_run_as = "kopitiam-ask" # optional macOS user to run the CLI as (see README); "" = run as the relay user
-ask_claude_path = "/Users/kopitiam-ask/.local/bin/claude" # exact claude path; "" = find "claude" on PATH
+ask_run_as = "" # optional macOS user to run the CLI as (see README); "" = run as the relay user
+ask_claude_path = "" # exact claude path; "" = find "claude" on PATH
 memory = true            # characters keep notes about the humans, updated every memory_every human messages
 memory_every = 50        # per group; costs one call per character each time
 memory_buffer_max = 200  # chat lines kept per group for the next notes update; oldest dropped beyond this
