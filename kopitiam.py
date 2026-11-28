@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kopitiam: one process that runs several persona bots in Telegram group chats.
 
-Each bot long-polls Telegram on its own token. Replies are one plain Claude call
+Each bot long-polls Telegram on its own token. Replies are one plain DeepSeek call
 each (no tools). The relay keeps its own chat history because Telegram does not
 deliver bot messages to other bots.
 """
@@ -148,7 +148,7 @@ def clean_reply(text, name):
 
 
 # --------------------------------------------------------------------------
-# Telegram + Claude plumbing (not unit tested; needs the network)
+# Telegram + DeepSeek plumbing (not unit tested; needs the network)
 # --------------------------------------------------------------------------
 
 
@@ -157,7 +157,6 @@ class Bot:
     id: str
     name: str
     model: str
-    thinking: str
     closed_line: str
     persona: str
     token: str
@@ -207,7 +206,6 @@ def load_bots(config):
                 id=c["id"],
                 name=c["name"],
                 model=c.get("model", config["settings"]["default_model"]),
-                thinking=c.get("thinking", "disabled"),
                 closed_line=c["closed_line"],
                 persona=shared + "\n\n" + persona,
                 token=token,
@@ -217,14 +215,18 @@ def load_bots(config):
 
 
 class Relay:
-    def __init__(self, config, bots, client):
+    def __init__(self, config, bots, api_key):
         s = config["settings"]
         self.allowed = set(s["allowed_chat_ids"])
         self.chance = s["jump_in_chance"]
         self.max_chain = s["max_chain"]
         self.max_tokens = s["max_tokens"]
         self.bots = bots
-        self.client = client
+        self.llm = httpx.Client(
+            base_url="https://api.deepseek.com",
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=60,
+        )
         self.history = History(s["history_size"])
         self.budget = Budget(s["daily_call_cap"], s["user_msgs_per_min"])
         self.rng = random.Random()
@@ -295,7 +297,7 @@ class Relay:
         try:
             text = self.generate(bot, chat_id)
         except Exception as e:
-            log.warning("%s Claude error: %s", bot.name, type(e).__name__)
+            log.warning("%s LLM error: %s", bot.name, type(e).__name__)
             return None
         if not text:
             return None
@@ -313,16 +315,20 @@ class Relay:
             f"{self.history.render(chat_id)}\n\n"
             f"Write {bot.name}'s next message. Reply with the message text only."
         )
-        resp = self.client.messages.create(
-            model=bot.model,
-            max_tokens=self.max_tokens,
-            system=self.system_prompt(bot),
-            messages=[{"role": "user", "content": prompt}],
-            thinking={"type": bot.thinking},
+        resp = self.llm.post(
+            "/chat/completions",
+            json={
+                "model": bot.model,
+                "max_tokens": self.max_tokens,
+                "messages": [
+                    {"role": "system", "content": self.system_prompt(bot)},
+                    {"role": "user", "content": prompt},
+                ],
+                "thinking": {"type": "disabled"},  # thinking is on by default; short chat replies do not need it
+            },
         )
-        if resp.stop_reason == "refusal":
-            return None
-        text = "".join(b.text for b in resp.content if b.type == "text")
+        resp.raise_for_status()
+        text = resp.json()["choices"][0]["message"].get("content") or ""
         return clean_reply(text, bot.name) or None
 
     def send(self, bot, chat_id, text):
@@ -339,13 +345,12 @@ def main():
     load_env(HERE / ".env")
     with open(HERE / "config.toml", "rb") as f:
         config = tomllib.load(f)
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        sys.exit("Missing ANTHROPIC_API_KEY in .env")
-
-    import anthropic  # imported here so the tests do not need it
+    api_key = os.environ.get("DEEPSEEK_API_KEY")
+    if not api_key:
+        sys.exit("Missing DEEPSEEK_API_KEY in .env")
 
     bots = load_bots(config)
-    relay = Relay(config, bots, anthropic.Anthropic())
+    relay = Relay(config, bots, api_key)
     for bot in bots:
         relay.api[bot.id] = Telegram(bot.token)
         me = relay.api[bot.id].call("getMe")

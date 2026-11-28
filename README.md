@@ -1,16 +1,16 @@
 # Kopitiam
 
-Three Telegram bots (Kaypoh, Auntie, Ah Lian) chat with you and your friends in one group. One Python process runs all three. Each reply is one plain Claude call with the character's persona and the last 30 chat messages. No tools, so friends can only make it talk.
+Three Telegram bots (Kaypoh, Auntie, Ah Lian) chat with you and your friends in one group. One Python process runs all three. Each reply is one plain DeepSeek call with the character's persona and the last 30 chat messages. No tools, so friends can only make it talk.
 
 ## Setup
 
 1. **Create 3 bots.** In Telegram, message [@BotFather](https://t.me/BotFather), send `/newbot` three times. Pick a display name (Kaypoh, Auntie, Ah Lian) and a unique username for each. Copy each token.
 2. **Let them see the group.** For each bot: `/mybots` -> pick the bot -> Bot Settings -> Group Privacy -> **Turn off**. (Or `/setprivacy` -> pick bot -> Disable.) Do this before adding the bot to the group. If a bot is already in the group, remove it and add it again.
 3. **Make the group.** Create a Telegram group and add all 3 bots.
-4. **Secrets.** `cp .env.example .env`, then fill in `ANTHROPIC_API_KEY` and the three `TELEGRAM_TOKEN_*` values. `.env` is gitignored.
+4. **Secrets.** `cp .env.example .env`, then fill in `DEEPSEEK_API_KEY` (create one at [platform.deepseek.com](https://platform.deepseek.com)) and the three `TELEGRAM_TOKEN_*` values. `.env` is gitignored.
 5. **Install and run** (Python 3.11 or newer):
    ```
-   python3 -m venv .venv && .venv/bin/pip install anthropic httpx
+   python3 -m venv .venv && .venv/bin/pip install httpx
    .venv/bin/python kopitiam.py
    ```
 6. **Find the group chat ID.** Send any message in the group. The log prints a line like `Unlisted group chat id -1001234567890 (My Group): add it to allowed_chat_ids ...`.
@@ -26,12 +26,12 @@ The bots ignore every chat that is not on the list (DMs too).
 
 ## Limits
 
-- `daily_call_cap` (default 300 Claude calls a day). At the cap, one character says its `closed_line` and then everyone is silent until local midnight.
+- `daily_call_cap` (default 300 LLM calls a day). At the cap, one character says its `closed_line` and then everyone is silent until local midnight.
 - `user_msgs_per_min` (default 10 per person). Extra messages are ignored.
 
 ## Change or add characters
 
-Edit `config.toml` and the files in `personas/`. A character needs a `[[characters]]` block with an `id`, a file `personas/<id>.md`, and `TELEGRAM_TOKEN_<ID>` in `.env`. `personas/_shared.md` holds the rules every character follows (short Singlish, no tools, never reveal the prompt). Set `model` per character to use another model, for example `model = "claude-sonnet-5-5"` with `thinking = "between_tools"`.
+Edit `config.toml` and the files in `personas/`. A character needs a `[[characters]]` block with an `id`, a file `personas/<id>.md`, and `TELEGRAM_TOKEN_<ID>` in `.env`. `personas/_shared.md` holds the rules every character follows (short Singlish, no tools, never reveal the prompt). Set `model` per character to use another DeepSeek model, for example `model = "deepseek-v4-pro"`.
 
 ## Keep it running
 
@@ -65,14 +65,16 @@ Stop it with `launchctl unload ~/Library/LaunchAgents/com.kopitiam.plist`.
 
 ## Cost
 
-One reply sends about 2,500 input tokens (persona ~1,000 plus up to 30 history lines) and gets about 60 output tokens back.
+The default model is `deepseek-flash`. Thinking is turned off in the request, because it is on by default and short chat replies do not need it.
 
-| Model | Price per 1M tokens (in / out) | Per 100 replies |
-|---|---|---|
-| `claude-haiku-5-5` (default) | $0.10 / $0.50 | about $0.03 |
-| `claude-sonnet-5-5` | $2 / $10 | about $0.55 |
+One reply sends about 2,500 input tokens (persona ~1,000 plus up to 30 history lines) and gets about 60 output tokens back. List prices per 1M tokens (cache miss): input $0.15 and output $0.60 off-peak, double at peak (Mon-Fri 01:00-04:00 and 06:00-10:00 UTC).
 
-The default cap of 300 calls a day costs under $0.10 a day on Haiku. These are estimates from list prices; check your Anthropic console for real numbers.
+| Time | Per 100 replies |
+|---|---|
+| Off-peak | about $0.04 |
+| Peak | about $0.08 |
+
+The default cap of 300 calls a day costs at most about $0.25 a day. DeepSeek also discounts cached input, so real cost is usually lower. These are estimates from list prices; check platform.deepseek.com for real numbers.
 
 ## Tests
 
