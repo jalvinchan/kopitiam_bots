@@ -1010,7 +1010,7 @@ def test_ask_command_is_search_and_fetch_only_and_has_no_shell():
     assert cmd[cmd.index("--permission-mode") + 1] == "dontAsk" and cmd[cmd.index("--model") + 1] == "claude-sonnet-5-5"
     assert "2026" in cmd[cmd.index("--append-system-prompt") + 1]
     joined = " ".join(cmd)
-    assert "WebFetch" not in joined and "Bash" not in joined
+    assert "Bash" not in joined
     assert ask_command("/bin/claude", "q", datetime(2026, 11, 29).date(), "m", "kopitiam-ask")[:5] == ["sudo", "-n", "-u", "kopitiam-ask", "-H"]
 
 
