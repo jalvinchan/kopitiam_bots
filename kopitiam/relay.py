@@ -43,6 +43,7 @@ class Relay(CommandsMixin, LlmMixin, MemoryMixin):
         self.news_feeds = s.get("news_feeds", [])  # [{name, url}]; only the config picks URLs
         self.news_cache = None  # (fetched at, items)
         self.ask_default = s.get("ask_default", "Kaypoh")
+        self.host_name = s.get("host_character", "Kaypoh")
         self.ask_allowed = set(s.get("ask_allowed_user_ids", []))
         self.ask_per_day = s.get("ask_per_day", 5)
         self.ask_timeout = s.get("ask_timeout_s", 90)
@@ -92,6 +93,10 @@ class Relay(CommandsMixin, LlmMixin, MemoryMixin):
         self.ask_counts = DailyCounter(self.now)
         self.last_activity = {chat_id: self.now() for chat_id in self.allowed}  # last message in each group
         self.api = {}
+
+    def bot_named(self, name):
+        """The character with this name, or the first one if no character has it (for example after a rename)."""
+        return next((b for b in self.bots if b.name == name), self.bots[0])
 
     def now(self):
         return self.clock(ZoneInfo(self.timezone))
@@ -170,8 +175,7 @@ class Relay(CommandsMixin, LlmMixin, MemoryMixin):
                 if topic:
                     self.start_debate(chat_id, topic)
                 else:
-                    kaypoh = next((b for b in self.bots if b.name == "Kaypoh"), self.bots[0])
-                    self.say_fixed(kaypoh, chat_id, DEBATE_HINT)
+                    self.say_fixed(self.bot_named(self.host_name), chat_id, DEBATE_HINT)
                 self.maybe_update_notes(chat_id)
                 return
             direct = pick_responders(msg["text"], reply_to, self.bots, self.chance, self.rng, self.group_aliases)

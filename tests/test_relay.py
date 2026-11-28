@@ -268,3 +268,9 @@ def test_instruction_reaches_the_prompt(monkeypatch):
     relay.complete = lambda model, system, prompt: seen.append(prompt) or "hi"
     relay.generate(SimpleNamespace(id="auntie", name="Auntie", model="m", persona="p"), -1, "The chat has been quiet; start a conversation.")
     assert "next message. The chat has been quiet; start a conversation. Reply with" in seen[0]
+
+
+def test_bot_named_falls_back_to_first_character(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
+    assert relay.bot_named("Auntie").name == "Auntie"
+    assert relay.bot_named("Nobody").name == relay.bots[0].name

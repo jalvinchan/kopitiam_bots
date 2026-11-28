@@ -198,7 +198,7 @@ class CommandsMixin:
 
     def start_ask(self, chat_id, user_id, bot, question):
         """Called with the lock held. Posts one fixed line, or starts the search in its own thread."""
-        default = next((b for b in self.bots if b.name == self.ask_default), self.bots[0])
+        default = self.bot_named(self.ask_default)
         bot = bot or default
         if user_id not in self.ask_allowed:
             self.say_fixed(default, chat_id, ASK_NOT_ALLOWED_LINE)
@@ -259,7 +259,7 @@ class CommandsMixin:
 
     def send_news(self, chat_id, topic):
         """Called with the lock held. Kaypoh gossips about the headlines; costs one call, none if the feeds are down."""
-        kaypoh = next((b for b in self.bots if b.name == "Kaypoh"), self.bots[0])
+        kaypoh = self.bot_named(self.host_name)
         fetched_at, items = self.fetch_news()
         if not items:
             self.say_fixed(kaypoh, chat_id, NEWS_DOWN_LINE)

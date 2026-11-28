@@ -28,6 +28,7 @@ news_feeds = [           # "/news" gossip: the relay fetches these RSS feeds (ne
     { name = "CNA", url = "https://www.channelnewsasia.com/rssfeeds/8395986" },
     { name = "Straits Times", url = "https://www.straitstimes.com/news/singapore/rss.xml" },
 ]
+host_character = "Kaypoh"   # who posts /news and the bare /debate hint
 ask_default = "Kaypoh"   # "/ask <question>": the local claude CLI searches the web; this character retells it
 ask_allowed_user_ids = [] # only these Telegram user IDs may use /ask
 ask_per_day = 5          # across all groups; resets at local midnight
