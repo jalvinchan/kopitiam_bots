@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""Kopitiam: one process that runs several persona bots in Telegram group chats.
+
+Each bot long-polls Telegram on its own token. Replies are one plain Claude call
+each (no tools). The relay keeps its own chat history because Telegram does not
+deliver bot messages to other bots.
+"""
+
+import logging
+import os
+import random
+import re
+import sys
+import threading
+import time
+import tomllib
+from collections import deque
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+import httpx
+
+HERE = Path(__file__).resolve().parent
+log = logging.getLogger("kopitiam")
+
+
+# --------------------------------------------------------------------------
+# Pure logic (no network; covered by test_kopitiam.py)
+# --------------------------------------------------------------------------
+
+
+def mentions(text, username):
+    """True if text contains @username (case-insensitive, whole name)."""
+    if not username:
+        return False
+    return re.search(rf"@{re.escape(username)}\b", text, re.IGNORECASE) is not None
+
+
+def pick_responders(text, reply_to_bot_id, bots, chance, rng):
+    """Bots that answer a human message.
+
+    Mentioned bots and the bot being replied to answer. If nobody is addressed,
+    each bot jumps in on its own with probability `chance`.
+    """
+    addressed = [
+        b for b in bots if mentions(text, b.username) or (reply_to_bot_id is not None and b.bot_id == reply_to_bot_id)
+    ]
+    if addressed:
+        return addressed
+    return [b for b in bots if rng.random() < chance]
+
+
+def chain_targets(reply_text, speaker, bots, slots_left):
+    """Other bots mentioned in a bot reply, limited to the chain slots left."""
+    if slots_left <= 0:
+        return []
+    found = [b for b in bots if b is not speaker and mentions(reply_text, b.username)]
+    return found[:slots_left]
+
+
+def run_chain(direct, bots, respond, max_chain):
+    """Run replies for a human message. `respond(bot)` returns reply text or None.
+
+    Replies to the human do not count toward the cap. Replies triggered by a bot
+    message ("chained") are capped at `max_chain` per human message.
+    """
+    pending = [(b, False) for b in direct]
+    chained = 0
+    while pending:
+        bot, is_chained = pending.pop(0)
+        if is_chained:
+            chained += 1
+        reply = respond(bot)
+        if reply is None:
+            continue
+        queued_chained = sum(1 for _, c in pending if c)
+        slots_left = max_chain - chained - queued_chained
+        already_pending = {id(b) for b, _ in pending}
+        for target in chain_targets(reply, bot, bots, slots_left):
+            if id(target) not in already_pending:
+                pending.append((target, True))
+
+
+class History:
+    """Last `size` messages per chat, as (speaker, text)."""
+
+    def __init__(self, size=30, max_line=500):
+        self.size = size
+        self.max_line = max_line
+        self.chats = {}
+
+    def add(self, chat_id, speaker, text):
+        lines = self.chats.setdefault(chat_id, deque(maxlen=self.size))
+        lines.append((speaker, text[: self.max_line]))
+
+    def render(self, chat_id):
+        return "\n".join(f"{who}: {text}" for who, text in self.chats.get(chat_id, ()))
+
+
+class Budget:
+    """Per-day API call cap and per-user rate limit. `now` returns a local datetime."""
+
+    def __init__(self, daily_cap, per_user_per_min, now=datetime.now):
+        self.daily_cap = daily_cap
+        self.per_user_per_min = per_user_per_min
+        self.now = now
+        self.day = now().date()
+        self.calls = 0
+        self.closed_announced = False
+        self.user_times = {}
+
+    def _roll_day(self):
+        today = self.now().date()
+        if today != self.day:
+            self.day = today
+            self.calls = 0
+            self.closed_announced = False
+
+    def allow_user(self, user_id):
+        """Record a human message; False if the user is over the per-minute limit."""
+        stamp = self.now().timestamp()
+        recent = [t for t in self.user_times.get(user_id, []) if stamp - t < 60]
+        if len(recent) >= self.per_user_per_min:
+            self.user_times[user_id] = recent
+            return False
+        recent.append(stamp)
+        self.user_times[user_id] = recent
+        return True
+
+    def take_call(self):
+        """Ask to make one API call: 'ok', 'announce' (cap just hit, say closed once), or 'closed'."""
+        self._roll_day()
+        if self.calls < self.daily_cap:
+            self.calls += 1
+            return "ok"
+        if not self.closed_announced:
+            self.closed_announced = True
+            return "announce"
+        return "closed"
+
+
+def clean_reply(text, name):
+    """Strip a leading 'Name:' the model may add, and cap the length."""
+    text = text.strip()
+    text = re.sub(rf"^{re.escape(name)}\s*:\s*", "", text, flags=re.IGNORECASE)
+    return text[:1000].strip()
+
+
+# --------------------------------------------------------------------------
+# Telegram + Claude plumbing (not unit tested; needs the network)
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class Bot:
+    id: str
+    name: str
+    model: str
+    thinking: str
+    closed_line: str
+    persona: str
+    token: str
+    username: str = ""
+    bot_id: int = 0
+
+
+class TelegramError(Exception):
+    pass
+
+
+class Telegram:
+    def __init__(self, token):
+        # The token is in the URL, so never log URLs or httpx exception text.
+        self.base = f"https://api.telegram.org/bot{token}/"
+        self.http = httpx.Client(timeout=45)
+
+    def call(self, method, **params):
+        data = self.http.post(self.base + method, json=params).json()
+        if not data.get("ok"):
+            raise TelegramError(f"{method}: {data.get('description')}")
+        return data["result"]
+
+
+def load_env(path):
+    """Minimal .env reader: KEY=VALUE lines, existing environment wins."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+
+
+def load_bots(config):
+    shared = (HERE / "personas" / "_shared.md").read_text()
+    bots = []
+    for c in config["characters"]:
+        token_var = f"TELEGRAM_TOKEN_{c['id'].upper()}"
+        token = os.environ.get(token_var)
+        if not token:
+            sys.exit(f"Missing {token_var} in .env")
+        persona = (HERE / "personas" / f"{c['id']}.md").read_text()
+        bots.append(
+            Bot(
+                id=c["id"],
+                name=c["name"],
+                model=c.get("model", config["settings"]["default_model"]),
+                thinking=c.get("thinking", "disabled"),
+                closed_line=c["closed_line"],
+                persona=shared + "\n\n" + persona,
+                token=token,
+            )
+        )
+    return bots
+
+
+class Relay:
+    def __init__(self, config, bots, client):
+        s = config["settings"]
+        self.allowed = set(s["allowed_chat_ids"])
+        self.chance = s["jump_in_chance"]
+        self.max_chain = s["max_chain"]
+        self.max_tokens = s["max_tokens"]
+        self.bots = bots
+        self.client = client
+        self.history = History(s["history_size"])
+        self.budget = Budget(s["daily_call_cap"], s["user_msgs_per_min"])
+        self.rng = random.Random()
+        self.lock = threading.Lock()  # one human message handled at a time
+        self.seen = set()
+        self.seen_order = deque(maxlen=1000)
+        self.warned = set()
+        self.api = {}
+
+    # -- polling -----------------------------------------------------------
+
+    def poll(self, bot):
+        api = self.api[bot.id]
+        offset = None
+        while True:
+            try:
+                params = {"timeout": 30, "allowed_updates": ["message"]}
+                if offset is not None:
+                    params["offset"] = offset
+                for update in api.call("getUpdates", **params):
+                    offset = update["update_id"] + 1
+                    self.handle_update(update)
+            except Exception as e:  # keep polling whatever happens; never print URLs
+                log.warning("%s poll error: %s %s", bot.name, type(e).__name__, e if isinstance(e, TelegramError) else "")
+                time.sleep(5)
+
+    def handle_update(self, update):
+        msg = update.get("message")
+        if not msg or not msg.get("text"):
+            return
+        chat = msg["chat"]
+        chat_id = chat["id"]
+        if chat_id not in self.allowed:
+            if chat["type"] in ("group", "supergroup") and chat_id not in self.warned:
+                self.warned.add(chat_id)
+                log.info("Unlisted group chat id %s (%s): add it to allowed_chat_ids in config.toml", chat_id, chat.get("title"))
+            return
+        sender = msg.get("from") or {}
+        if sender.get("is_bot"):
+            return
+        with self.lock:
+            key = (chat_id, msg["message_id"])
+            if key in self.seen:  # every bot receives the same message
+                return
+            if len(self.seen_order) == self.seen_order.maxlen:
+                self.seen.discard(self.seen_order[0])
+            self.seen.add(key)
+            self.seen_order.append(key)
+
+            if not self.budget.allow_user(sender.get("id")):
+                log.info("Rate limit hit for user %s", sender.get("id"))
+                return
+            name = sender.get("first_name") or sender.get("username") or "Someone"
+            self.history.add(chat_id, name, msg["text"])
+            reply_to = (msg.get("reply_to_message") or {}).get("from", {}).get("id")
+            direct = pick_responders(msg["text"], reply_to, self.bots, self.chance, self.rng)
+            run_chain(direct, self.bots, lambda b: self.reply(b, chat_id), self.max_chain)
+
+    # -- one reply ---------------------------------------------------------
+
+    def reply(self, bot, chat_id):
+        status = self.budget.take_call()
+        if status == "closed":
+            return None
+        if status == "announce":
+            self.send(bot, chat_id, bot.closed_line)
+            return None
+        try:
+            text = self.generate(bot, chat_id)
+        except Exception as e:
+            log.warning("%s Claude error: %s", bot.name, type(e).__name__)
+            return None
+        if not text:
+            return None
+        self.send(bot, chat_id, text)
+        self.history.add(chat_id, bot.name, text)
+        return text
+
+    def system_prompt(self, bot):
+        others = ", ".join(f"{b.name} (tag with @{b.username})" for b in self.bots if b is not bot)
+        return f"{bot.persona}\n\nYou are {bot.name}. The other characters in this group: {others}. Everyone else is a human friend."
+
+    def generate(self, bot, chat_id):
+        prompt = (
+            "Group chat so far (newest last):\n"
+            f"{self.history.render(chat_id)}\n\n"
+            f"Write {bot.name}'s next message. Reply with the message text only."
+        )
+        resp = self.client.messages.create(
+            model=bot.model,
+            max_tokens=self.max_tokens,
+            system=self.system_prompt(bot),
+            messages=[{"role": "user", "content": prompt}],
+            thinking={"type": bot.thinking},
+        )
+        if resp.stop_reason == "refusal":
+            return None
+        text = "".join(b.text for b in resp.content if b.type == "text")
+        return clean_reply(text, bot.name) or None
+
+    def send(self, bot, chat_id, text):
+        try:
+            self.api[bot.id].call("sendMessage", chat_id=chat_id, text=text)
+        except Exception as e:
+            log.warning("%s send error: %s", bot.name, type(e).__name__)
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx logs URLs, which contain tokens
+
+    load_env(HERE / ".env")
+    with open(HERE / "config.toml", "rb") as f:
+        config = tomllib.load(f)
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        sys.exit("Missing ANTHROPIC_API_KEY in .env")
+
+    import anthropic  # imported here so the tests do not need it
+
+    bots = load_bots(config)
+    relay = Relay(config, bots, anthropic.Anthropic())
+    for bot in bots:
+        relay.api[bot.id] = Telegram(bot.token)
+        me = relay.api[bot.id].call("getMe")
+        bot.username, bot.bot_id = me["username"], me["id"]
+        log.info("%s is @%s", bot.name, bot.username)
+    if not relay.allowed:
+        log.info("allowed_chat_ids is empty: add the bots to a group, send a message, read the chat id here.")
+
+    for bot in bots:
+        threading.Thread(target=relay.poll, args=(bot,), daemon=True).start()
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        log.info("Bye")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,167 @@
+"""Tests for the pure logic only. No network."""
+
+import random
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+from kopitiam import Budget, History, chain_targets, clean_reply, mentions, pick_responders, run_chain
+
+K = SimpleNamespace(name="Kaypoh", username="kaypoh_bot", bot_id=1)
+A = SimpleNamespace(name="Auntie", username="auntie_bot", bot_id=2)
+L = SimpleNamespace(name="Ah Lian", username="ahlian_bot", bot_id=3)
+BOTS = [K, A, L]
+
+
+class FixedRng:
+    def __init__(self, value):
+        self.value = value
+
+    def random(self):
+        return self.value
+
+
+def names(bots):
+    return [b.name for b in bots]
+
+
+# --- who replies ---
+
+
+def test_mention_is_case_insensitive_and_whole_name():
+    assert mentions("hi @Kaypoh_Bot!", "kaypoh_bot")
+    assert not mentions("hi @kaypoh_bot2", "kaypoh_bot")
+    assert not mentions("hi kaypoh_bot", "kaypoh_bot")
+
+
+def test_mentioned_bots_all_answer():
+    got = pick_responders("@auntie_bot @ahlian_bot what to eat", None, BOTS, 0.0, FixedRng(0.0))
+    assert names(got) == ["Auntie", "Ah Lian"]
+
+
+def test_reply_to_bot_message_answers():
+    got = pick_responders("really?", 3, BOTS, 0.0, FixedRng(0.0))
+    assert names(got) == ["Ah Lian"]
+
+
+def test_addressed_bot_means_no_random_jump_in():
+    got = pick_responders("@kaypoh_bot hi", None, BOTS, 1.0, FixedRng(0.0))
+    assert names(got) == ["Kaypoh"]
+
+
+def test_jump_in_chance():
+    assert pick_responders("hello all", None, BOTS, 0.1, FixedRng(0.05)) == BOTS
+    assert pick_responders("hello all", None, BOTS, 0.1, FixedRng(0.5)) == []
+    assert pick_responders("hello all", None, BOTS, 0.0, random.Random(1)) == []
+
+
+# --- chain cap ---
+
+
+def test_chain_targets_skips_self_and_respects_slots():
+    text = "@kaypoh_bot @auntie_bot @ahlian_bot"
+    assert names(chain_targets(text, K, BOTS, 5)) == ["Auntie", "Ah Lian"]
+    assert names(chain_targets(text, K, BOTS, 1)) == ["Auntie"]
+    assert chain_targets(text, K, BOTS, 0) == []
+
+
+def test_chain_stops_at_cap():
+    # Everyone always tags the next one: K -> A -> L -> K -> ... forever without a cap.
+    nxt = {"Kaypoh": "@auntie_bot", "Auntie": "@ahlian_bot", "Ah Lian": "@kaypoh_bot"}
+    spoke = []
+
+    def respond(bot):
+        spoke.append(bot.name)
+        return f"hmm {nxt[bot.name]}"
+
+    run_chain([K], BOTS, respond, max_chain=2)
+    assert spoke == ["Kaypoh", "Auntie", "Ah Lian"]  # 1 direct + 2 chained
+
+
+def test_chain_zero_cap_means_only_direct_replies():
+    spoke = []
+
+    def respond(bot):
+        spoke.append(bot.name)
+        return "@auntie_bot"
+
+    run_chain([K], BOTS, respond, max_chain=0)
+    assert spoke == ["Kaypoh"]
+
+
+def test_chain_does_not_double_queue_pending_bot():
+    spoke = []
+
+    def respond(bot):
+        spoke.append(bot.name)
+        return "@auntie_bot" if bot is K else "ok"
+
+    # Auntie is already a direct responder, so Kaypoh tagging her adds nothing.
+    run_chain([K, A], BOTS, respond, max_chain=2)
+    assert spoke == ["Kaypoh", "Auntie"]
+
+
+def test_chain_skips_failed_reply():
+    spoke = []
+
+    def respond(bot):
+        spoke.append(bot.name)
+        return None
+
+    run_chain([K, A], BOTS, respond, max_chain=2)
+    assert spoke == ["Kaypoh", "Auntie"]
+
+
+# --- budget and rate limit ---
+
+
+class Clock:
+    def __init__(self, start):
+        self.t = start
+
+    def __call__(self):
+        return self.t
+
+
+def test_daily_cap_announces_once_then_silent_then_resets_at_midnight():
+    clock = Clock(datetime(2026, 1, 1, 23, 0))
+    b = Budget(daily_cap=2, per_user_per_min=10, now=clock)
+    assert [b.take_call() for _ in range(5)] == ["ok", "ok", "announce", "closed", "closed"]
+    clock.t = datetime(2026, 1, 2, 0, 1)
+    assert b.take_call() == "ok"
+
+
+def test_user_rate_limit_per_minute():
+    clock = Clock(datetime(2026, 1, 1, 12, 0, 0))
+    b = Budget(daily_cap=100, per_user_per_min=3, now=clock)
+    assert [b.allow_user(7) for _ in range(4)] == [True, True, True, False]
+    assert b.allow_user(8)  # other users are not affected
+    clock.t += timedelta(seconds=61)
+    assert b.allow_user(7)
+
+
+# --- history ---
+
+
+def test_history_keeps_last_n_per_chat():
+    h = History(size=3)
+    for i in range(5):
+        h.add(-1, "Sam", f"m{i}")
+    h.add(-2, "Lee", "other chat")
+    assert h.render(-1) == "Sam: m2\nSam: m3\nSam: m4"
+    assert h.render(-2) == "Lee: other chat"
+    assert h.render(-3) == ""
+
+
+def test_history_truncates_long_lines():
+    h = History(size=3, max_line=5)
+    h.add(-1, "Sam", "abcdefghij")
+    assert h.render(-1) == "Sam: abcde"
+
+
+# --- reply cleanup ---
+
+
+def test_clean_reply_strips_name_prefix_and_caps_length():
+    assert clean_reply("Auntie: eat already?", "Auntie") == "eat already?"
+    assert clean_reply("  hello  ", "Auntie") == "hello"
+    assert len(clean_reply("x" * 5000, "Auntie")) == 1000

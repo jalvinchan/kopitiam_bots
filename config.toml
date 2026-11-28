@@ -1,0 +1,32 @@
+[settings]
+# Group chat IDs the bots work in (negative numbers). Empty at first: run the
+# relay, send a message in your group, and read the ID from the log.
+allowed_chat_ids = []
+
+default_model = "claude-haiku-5-5"
+max_tokens = 300
+history_size = 30        # messages kept per group and fed to every call
+jump_in_chance = 0.10    # chance a character joins in on a human message that names nobody
+max_chain = 2            # max bot replies triggered by bot messages after one human message
+daily_call_cap = 300     # Claude calls per day; resets at local midnight
+user_msgs_per_min = 10   # per user; extra messages are ignored
+
+# One block per character. "id" names the files: personas/<id>.md and
+# TELEGRAM_TOKEN_<ID> in .env. To swap a character, change the block and the persona file.
+# Optional per-character "model" (e.g. "claude-sonnet-5-5"). If you use Sonnet 5.5
+# or Opus 5.5, also set thinking = "between_tools" (they reject "disabled").
+
+[[characters]]
+id = "kaypoh"
+name = "Kaypoh"
+closed_line = "Aiyo, I also need rest lah! Kaypoh closing shop for today, tomorrow I come back and ask you all everything ah."
+
+[[characters]]
+id = "auntie"
+name = "Auntie"
+closed_line = "Okay lah, stall closed already. Go home, go eat proper dinner, don't just drink coffee only. Tomorrow come again."
+
+[[characters]]
+id = "ahlian"
+name = "Ah Lian"
+closed_line = "We're closed for today, babes. Even I need my beauty sleep. Tomorrow, don't be late."
