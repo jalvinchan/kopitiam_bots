@@ -7,6 +7,7 @@ provider = "deepseek"            # "deepseek" or "claude"; only that provider's 
 default_model = "deepseek-flash" # used when provider = "deepseek"
 claude_model = "claude-haiku-5-5" # used when provider = "claude"
 max_tokens = 300
+timezone = "Asia/Singapore" # local time given to the characters with every request
 history_size = 30        # messages kept per group and fed to every call
 jump_in_chance = 0.10    # chance a character joins in on a human message that names nobody
 group_aliases = ["all", "yall"] # a human message with one of these words makes every character reply

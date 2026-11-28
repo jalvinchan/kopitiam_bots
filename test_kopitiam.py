@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from kopitiam import Budget, History, chain_targets, clean_reply, is_named, mentions, pick_provider, pick_responders, reply_reason, run_chain
+from kopitiam import Budget, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, pick_responders, reply_reason, run_chain
 
 K = SimpleNamespace(name="Kaypoh", username="kaypoh_bot", bot_id=1, aliases=("Kaypoh",))
 A = SimpleNamespace(name="Auntie", username="auntie_bot", bot_id=2, aliases=("Auntie", "Aunty"))
@@ -331,3 +331,11 @@ def test_group_word_in_bot_line_pings_nobody(monkeypatch):
         "chat": {"id": -1, "type": "group"}, "from": {"id": 7, "is_bot": False, "first_name": "Ali"},
     }})
     assert sent == ["Kaypoh", "Auntie", "Ah Lian"]
+
+
+def test_format_now_with_fixed_clock():
+    from zoneinfo import ZoneInfo
+
+    fixed = datetime(2026, 11, 28, 22, 22, tzinfo=ZoneInfo("Asia/Singapore"))
+    assert format_now(fixed, "Asia/Singapore") == "Sat 28 Nov 2026, 10.22pm (Singapore)"
+    assert format_now(fixed.replace(hour=0, minute=5), "America/New_York") == "Sat 28 Nov 2026, 12.05am (New York)"

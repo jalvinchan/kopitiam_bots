@@ -18,6 +18,7 @@ import tomllib
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import httpx
@@ -194,6 +195,14 @@ PROVIDER_KEYS = {"deepseek": "DEEPSEEK_API_KEY", "claude": "ANTHROPIC_API_KEY"}
 CLAUDE_MODEL = "claude-haiku-5-5"
 
 
+def format_now(now, tz_name):
+    """'Sat 28 Nov 2026, 10.22pm (Singapore)'; `now` is a datetime in that zone."""
+    hour = now.hour % 12 or 12
+    ampm = "am" if now.hour < 12 else "pm"
+    place = tz_name.split("/")[-1].replace("_", " ")
+    return f"{now:%a} {now.day} {now:%b %Y}, {hour}.{now:%M}{ampm} ({place})"
+
+
 def pick_provider(settings):
     """Return (provider, key env var, default model) from config settings. Default: deepseek."""
     provider = settings.get("provider", "deepseek")
@@ -287,6 +296,8 @@ class Relay:
         self.max_chain = s["max_chain"]
         self.group_aliases = tuple(s.get("group_aliases", []))
         self.max_tokens = s["max_tokens"]
+        self.timezone = s.get("timezone", "Asia/Singapore")
+        self.clock = datetime.now
         self.bots = bots
         if provider == "deepseek":
             self.llm = httpx.Client(
@@ -389,6 +400,7 @@ class Relay:
         prompt = (
             "Group chat so far (newest last):\n"
             f"{self.history.render(chat_id)}\n\n"
+            f"Now: {format_now(self.clock(ZoneInfo(self.timezone)), self.timezone)}\n"
             f"Write {bot.name}'s next message. Reply with the message text only."
         )
         text = self.complete(bot.model, self.system_prompt(bot), prompt)
