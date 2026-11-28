@@ -37,6 +37,7 @@ Edit `config.toml` and the files in `personas/`. A character needs a `[[characte
 ## Keep it running
 
 Simple: `caffeinate -i .venv/bin/python kopitiam.py` (stops when the terminal closes or you log out).
+Background: `./restart.sh` stops any running relay, starts it detached under caffeinate, and checks it started. Stop it with `pkill -f kopitiam.py`.
 
 Always on (macOS launchd). Save as `~/Library/LaunchAgents/com.kopitiam.plist`, fix the paths, then `launchctl load ~/Library/LaunchAgents/com.kopitiam.plist`:
 
