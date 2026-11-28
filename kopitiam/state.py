@@ -1,0 +1,150 @@
+"""Chat history, saved state (state.json) and the long-term memory notes."""
+
+import json
+import logging
+import os
+import re
+from collections import deque
+from pathlib import Path
+
+log = logging.getLogger("kopitiam")
+
+
+class History:
+    """Last `size` messages per chat, as (speaker, text).
+
+    A second buffer per chat holds every line since the last notes update, at most `buffer_max`
+    (oldest dropped). It shares the line lists with `chats`, so a later speaker label change shows in both."""
+
+    def __init__(self, size=30, max_line=500, buffer_max=200):
+        self.size = size
+        self.max_line = max_line
+        self.buffer_max = buffer_max
+        self.chats = {}
+        self.buffers = {}
+
+    def add(self, chat_id, speaker, text):
+        lines = self.chats.setdefault(chat_id, deque(maxlen=self.size))
+        line = [speaker, text[: self.max_line]]
+        lines.append(line)
+        self.buffers.setdefault(chat_id, deque(maxlen=self.buffer_max)).append(line)
+        return line  # callers may change the speaker label later
+
+    def render(self, chat_id):
+        return "\n".join(f"{who}: {text}" for who, text in self.chats.get(chat_id, ()))
+
+    def render_buffer(self, chat_id):
+        return "\n".join(f"{who}: {text}" for who, text in self.buffers.get(chat_id, ()))
+
+    def clear_buffer(self, chat_id):
+        self.buffers.pop(chat_id, None)
+
+
+def save_state(path, history, members, notes=None, counts=None):
+    """Write history, members, notes and message counts to `path` via a temp file, so a crash cannot leave a half-written file."""
+    state = {
+        "history": {str(chat): list(lines) for chat, lines in history.chats.items()},
+        "buffer": {str(chat): list(lines) for chat, lines in history.buffers.items()},
+        "members": {str(chat): names for chat, names in members.items()},
+        "notes": {str(chat): by_bot for chat, by_bot in (notes or {}).items()},
+        "counts": {str(chat): n for chat, n in (counts or {}).items()},
+    }
+    tmp = Path(f"{path}.tmp")
+    tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def load_state(path, history, members, notes=None, counts=None):
+    """Fill `history`, `members`, `notes` and `counts` from `path`. A missing or broken file leaves them empty."""
+    try:
+        state = json.loads(Path(path).read_text(encoding="utf-8"))
+        loaded_history = {
+            int(chat): deque(([who, text] for who, text in lines), maxlen=history.size)
+            for chat, lines in state["history"].items()
+        }
+        loaded_buffers = {
+            int(chat): deque(([who, text] for who, text in lines), maxlen=history.buffer_max)
+            for chat, lines in state.get("buffer", {}).items()
+        }
+        loaded_members = {
+            int(chat): {str(uid): str(name) for uid, name in names.items()}
+            for chat, names in state["members"].items()
+        }
+        loaded_notes = {
+            int(chat): {str(bot): [str(line) for line in lines] for bot, lines in by_bot.items()}
+            for chat, by_bot in state.get("notes", {}).items()
+        }
+        loaded_counts = {int(chat): int(n) for chat, n in state.get("counts", {}).items()}
+    except FileNotFoundError:
+        log.warning("No %s yet: starting with empty history", Path(path).name)
+        return
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        log.warning("Cannot read %s (%s): starting with empty history", Path(path).name, type(e).__name__)
+        return
+    history.chats.update(loaded_history)
+    history.buffers.update(loaded_buffers)
+    members.update(loaded_members)
+    if notes is not None:
+        notes.update(loaded_notes)
+    if counts is not None:
+        counts.update(loaded_counts)
+
+
+def members_line(names):
+    """'People in this group: Ali, Mei', or '' when nobody has spoken."""
+    return f"People in this group: {', '.join(names.values())}\n" if names else ""
+
+
+def parse_notes(text, max_lines=10, max_line=200):
+    """Turn a model answer into at most `max_lines` short note lines (bullets and numbers removed)."""
+    lines = (re.sub(r"^\s*(?:[-*\u2022]|\d+[.)])\s*", "", raw).strip() for raw in text.splitlines())
+    return [line[:max_line] for line in lines if line][:max_lines]
+
+
+def notes_line(lines):
+    """'Your notes about people:\n- ...\n', or '' when there are none."""
+    return "Your notes about people:\n" + "".join(f"- {line}\n" for line in lines) if lines else ""
+
+
+class MemoryMixin:
+    """Relay methods for the long-term notes."""
+
+    def maybe_update_notes(self, chat_id):
+        if self.memory_on and self.counts[chat_id] % self.memory_every == 0:
+            self.update_notes(chat_id)
+
+    def update_notes(self, chat_id):
+        """One LLM call per character: rewrite its notes from every chat line since the last update.
+        Needs a free call for each. The buffer is cleared only if no character was skipped by the daily
+        cap and at least one call succeeded; otherwise it is kept for the next update."""
+        succeeded, skipped = 0, False
+        for bot in self.bots:
+            if self.budget.remaining(chat_id) < 1:
+                skipped = True
+                break
+            self.budget.take_call(chat_id)
+            old = self.notes.get(chat_id, {}).get(bot.id, [])
+            prompt = (
+                "Group chat since your last notes update (newest last):\n"
+                f"{self.history.render_buffer(chat_id)}\n\n"
+                f"{members_line(self.members.get(chat_id, {}))}"
+                f"{notes_line(old) or 'You have no notes about people yet.' + chr(10)}\n"
+                f"Update your notes about the human friends in this group, as {bot.name}. "
+                "Write at most 10 short lines, one fact per line, in your own voice. "
+                "Use only facts that people said in the chat; never guess. "
+                "Drop old or unimportant notes to stay within 10 lines. "
+                "Never note anything sensitive: health, home address, or money details. "
+                "Reply with the note lines only."
+            )
+            try:
+                lines = parse_notes(self.complete(bot.model, self.system_prompt(bot), prompt))
+            except Exception as e:
+                log.warning("%s notes error: %s", bot.name, type(e).__name__)
+                continue
+            succeeded += 1
+            if lines:
+                self.notes.setdefault(chat_id, {})[bot.id] = lines
+                log.info("Chat %s | %s updated its notes (%d lines)", chat_id, bot.name, len(lines))
+        if succeeded and not skipped:
+            self.history.clear_buffer(chat_id)
+        self.save()

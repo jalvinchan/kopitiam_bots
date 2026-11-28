@@ -11,7 +11,7 @@ Three Telegram bots (Kaypoh, Auntie, Ah Lian) chat with you and your friends in 
 5. **Install and run** (Python 3.11 or newer):
    ```
    python3 -m venv .venv && .venv/bin/pip install httpx anthropic
-   .venv/bin/python kopitiam.py
+   .venv/bin/python -m kopitiam
    ```
 6. **Find the group chat ID.** Send any message in the group. The log prints a line like `Unlisted group chat id -1001234567890 (My Group): add it to allowed_chat_ids ...`.
 7. **Allow the group.** Put the ID in `config.local.toml` (see "Config files"): `allowed_chat_ids = [-1001234567890]`. Restart. Say `@your_kaypoh_bot hello`.
@@ -47,8 +47,8 @@ Edit `config.toml` and the files in `personas/`. A character needs a `[[characte
 
 ## Keep it running
 
-Simple: `caffeinate -i .venv/bin/python kopitiam.py` (stops when the terminal closes or you log out).
-Background: `./restart.sh` stops any running relay, starts it detached under caffeinate, and checks it started. Stop it with `pkill -f kopitiam.py`.
+Simple: `caffeinate -i .venv/bin/python -m kopitiam` (stops when the terminal closes or you log out).
+Background: `./restart.sh` stops any running relay, starts it detached under caffeinate, and checks it started. Stop it with `pkill -f 'python -m kopitiam'`.
 
 Always on (macOS launchd). Save as `~/Library/LaunchAgents/com.kopitiam.plist`, fix the paths, then `launchctl load ~/Library/LaunchAgents/com.kopitiam.plist`:
 
@@ -63,7 +63,8 @@ Always on (macOS launchd). Save as `~/Library/LaunchAgents/com.kopitiam.plist`, 
     <string>/usr/bin/caffeinate</string>
     <string>-i</string>
     <string>/Users/YOU/Desktop/code/kopitiam/.venv/bin/python</string>
-    <string>/Users/YOU/Desktop/code/kopitiam/kopitiam.py</string>
+    <string>-m</string>
+    <string>kopitiam</string>
   </array>
   <key>WorkingDirectory</key><string>/Users/YOU/Desktop/code/kopitiam</string>
   <key>RunAtLoad</key><true/>
@@ -99,11 +100,11 @@ DeepSeek also discounts cached input, so real cost is usually lower.
 
 ## Log
 
-The relay writes `kopitiam.log` in the project folder (and to the console). It rotates at about 1 MB and keeps 3 files. It records each chat line (chat id, speaker, text) and why each character replied. It holds your friends' messages, so keep it private. It is gitignored. Tokens and API keys are never logged.
+The relay writes `logs/kopitiam.log` in the project folder (and to the console). It rotates at about 1 MB and keeps 3 files. It records each chat line (chat id, speaker, text) and why each character replied. It holds your friends' messages, so keep it private. It is gitignored. Tokens and API keys are never logged.
 
 ## State
 
-The relay saves each group's recent history and the first names of people who have spoken to `state.json` in the project folder, and reloads it at start-up. A missing or broken file means an empty start (a warning goes to the log). It holds your friends' messages, so keep it private. It is gitignored. Delete it to reset.
+The relay saves each group's recent history and the first names of people who have spoken to `data/state.json` in the project folder, and reloads it at start-up. A missing or broken file means an empty start (a warning goes to the log). It holds your friends' messages, so keep it private. It is gitignored. Delete it to reset.
 
 ## Fun features
 
@@ -127,7 +128,7 @@ Each one has a switch in `config.toml` under `[settings]`. Their LLM calls count
 
 ### Long-term memory of friends
 
-`memory = true`, `memory_every = 50`. Every `memory_every` human messages in a group, each character makes one LLM call to rewrite its notes about the humans (at most 10 short lines, in its own voice, facts from the chat only; the prompt forbids health, address and money details). Notes are saved in `state.json` and shown to that character as "Your notes about people" near the end of its request. Delete `state.json` (or the `notes` part) to wipe them.
+`memory = true`, `memory_every = 50`. Every `memory_every` human messages in a group, each character makes one LLM call to rewrite its notes about the humans (at most 10 short lines, in its own voice, facts from the chat only; the prompt forbids health, address and money details). Notes are saved in `data/state.json` and shown to that character as "Your notes about people" near the end of its request. Delete `data/state.json` (or the `notes` part) to wipe them.
 
 ### Group debates
 
@@ -165,10 +166,27 @@ Set `ask_run_as = "kopitiam-ask"` in `config.toml`. The relay then runs `sudo -n
    ```
 4. Test: `sudo -n -u kopitiam-ask -H /Users/kopitiam-ask/.local/bin/claude -p "say hi" --tools ""`.
 
+## Code layout
+
+`python -m kopitiam` runs the package `kopitiam/`: `config.py` (paths, config files, `.env`), `telegram.py`, `llm.py` (provider calls and the reply prompt), `characters.py` (personas, events, polls), `routing.py` (who replies, chains, openers, call caps), `state.py` (history, `data/state.json`, memory notes), `commands.py` (`/ask`, `/news`, `/debate`), `relay.py` (the polling loop that ties it together). Tests are in `tests/`, one file per module. The log goes to `logs/` and the saved state to `data/`. Both folders are made at start-up and are gitignored.
+
+## Upgrading
+
+One-time step when moving from the old layout (log and state next to `kopitiam.py`). Stop the relay, then:
+
+```
+mkdir -p logs data
+mv kopitiam.log* kopitiam.log.stderr logs/ 2>/dev/null
+mv state.json* data/ 2>/dev/null
+./restart.sh
+```
+
+Without this the relay starts with empty history and notes, because it only reads `data/state.json`. The old `kopitiam.py` file is gone; start the relay with `python -m kopitiam` (`restart.sh` does this). If you use launchd, change the last `ProgramArguments` entry to `-m` and `kopitiam` (see above).
+
 ## Tests
 
 ```
 .venv/bin/pip install pytest && .venv/bin/python -m pytest
 ```
 
-They cover only the pure logic (who replies, chain cap, budget and rate limit, history, members, saved state, provider choice). No network.
+They cover mostly the pure logic (who replies, chain cap, budget and rate limit, history, members, saved state, provider choice). No network.

@@ -2,6 +2,8 @@
 .venv/
 __pycache__/
 .pytest_cache/
-kopitiam.log*
-state.json*
+logs/
+data/
 config.local.toml
+.DS_Store
+*.pyc

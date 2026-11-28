@@ -1,0 +1,306 @@
+"""The Relay: polls Telegram for each character, decides who replies, and sends the replies."""
+
+import logging
+import random
+import threading
+import time
+from collections import deque
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from .characters import parse_poll, reply_label
+from .commands import (
+    CommandsMixin, DEBATE_HINT, parse_ask, parse_debate, parse_news, run_claude,
+)
+from .config import STATE_PATH
+from .llm import LlmMixin
+from .routing import (
+    Budget, DailyCounter, message_key, opener_instruction, parse_active_hours,
+    pick_reaction, pick_responders, reply_reason, run_chain, should_open,
+)
+from .state import History, MemoryMixin, load_state, save_state
+from .telegram import TelegramError
+
+log = logging.getLogger("kopitiam")
+
+
+class Relay(CommandsMixin, LlmMixin, MemoryMixin):
+    def __init__(self, config, bots, provider, api_key, state_path=STATE_PATH):
+        s = config["settings"]
+        self.allowed = set(s["allowed_chat_ids"])
+        self.chance = s["jump_in_chance"]
+        self.max_chain = s["max_chain"]
+        self.group_aliases = tuple(s.get("group_aliases", []))
+        self.openers_on = s.get("openers", True)
+        self.quiet_hours = s.get("quiet_hours", 3)
+        self.active_hours = parse_active_hours(s.get("active_hours", "08:00-23:00"))
+        self.openers_per_day = s.get("openers_per_day", 3)
+        self.debate_on = s.get("debate", True)
+        self.debate_rounds = s.get("debate_rounds", 3)
+        self.debating = set()  # chat ids with a debate running
+        self.news_feeds = s.get("news_feeds", [])  # [{name, url}]; only the config picks URLs
+        self.news_cache = None  # (fetched at, items)
+        self.ask_default = s.get("ask_default", "Kaypoh")
+        self.ask_allowed = set(s.get("ask_allowed_user_ids", []))
+        self.ask_per_day = s.get("ask_per_day", 5)
+        self.ask_timeout = s.get("ask_timeout_s", 90)
+        self.ask_model = s.get("ask_model", "claude-sonnet-5-5")
+        self.ask_run_as = s.get("ask_run_as", "")
+        self.ask_claude_path = s.get("ask_claude_path", "")  # empty = find claude on PATH
+        self.asking = False  # one /ask at a time
+        self.run_claude = run_claude  # replaced in tests
+        self.http = httpx.Client(timeout=10, follow_redirects=True, headers={"User-Agent": "kopitiam-relay"})
+        self.memory_on = s.get("memory", True)
+        self.memory_every = s.get("memory_every", 50)
+        self.polls_on = s.get("polls", True)
+        self.polls_per_day = s.get("polls_per_day", 2)
+        self.events_on = s.get("daily_events", True)
+        self.reactions_on = s.get("reactions", True)
+        self.reaction_chance = s.get("reaction_chance", 0.15)
+        self.max_tokens = s["max_tokens"]
+        self.timezone = s.get("timezone", "Asia/Singapore")
+        self.clock = datetime.now
+        self.bots = bots
+        if provider == "deepseek":
+            self.llm = httpx.Client(
+                base_url="https://api.deepseek.com",
+                headers={"Authorization": f"Bearer {api_key}"},
+                timeout=60,
+            )
+            self.complete = self.complete_deepseek
+        else:
+            import anthropic  # only needed for the claude provider
+
+            self.llm = anthropic.Anthropic(api_key=api_key, timeout=60)
+            self.complete = self.complete_claude
+        self.history = History(s["history_size"], buffer_max=s.get("memory_buffer_max", 200))
+        self.members = {}  # chat id -> {user id: first name} of humans who have spoken
+        self.notes = {}  # chat id -> {bot id: [note lines about the humans]}
+        self.counts = {}  # chat id -> human messages seen
+        self.state_path = state_path
+        load_state(self.state_path, self.history, self.members, self.notes, self.counts)
+        self.budget = Budget(s["daily_call_cap"], s["user_msgs_per_min"])
+        self.rng = random.Random()
+        self.lock = threading.Lock()  # one human message handled at a time
+        self.seen = {}  # message key -> what the first copy decided
+        self.seen_order = deque(maxlen=1000)
+        self.warned = set()
+        self.poll_counts = DailyCounter(self.now)
+        self.opener_counts = DailyCounter(self.now)
+        self.ask_counts = DailyCounter(self.now)
+        self.last_activity = {chat_id: self.now() for chat_id in self.allowed}  # last message in each group
+        self.api = {}
+
+    def now(self):
+        return self.clock(ZoneInfo(self.timezone))
+
+    # -- polling -----------------------------------------------------------
+
+    def poll(self, bot):
+        api = self.api[bot.id]
+        offset = None
+        while True:
+            try:
+                params = {"timeout": 30, "allowed_updates": ["message"]}
+                if offset is not None:
+                    params["offset"] = offset
+                for update in api.call("getUpdates", **params):
+                    offset = update["update_id"] + 1
+                    self.handle_update(update, bot)
+            except Exception as e:  # keep polling whatever happens; never print URLs
+                log.warning("%s poll error: %s %s", bot.name, type(e).__name__, e if isinstance(e, TelegramError) else "")
+                time.sleep(5)
+
+    def handle_update(self, update, poller=None):
+        """Handle one update. `poller` is the bot whose getUpdates call returned it."""
+        msg = update.get("message")
+        if not msg or not msg.get("text"):
+            return
+        chat = msg["chat"]
+        chat_id = chat["id"]
+        if chat_id not in self.allowed:
+            if chat["type"] in ("group", "supergroup") and chat_id not in self.warned:
+                self.warned.add(chat_id)
+                log.info("Unlisted group chat id %s (%s): add it to allowed_chat_ids in config.toml", chat_id, chat.get("title"))
+            return
+        sender = msg.get("from") or {}
+        if sender.get("is_bot"):
+            return
+        with self.lock:
+            key = message_key(msg)
+            quoted = msg.get("reply_to_message") or {}
+            reply_to = quoted.get("from", {}).get("id")
+            log.info("Update copy | chat %s | from %s | reply_to %s", chat_id, sender.get("id"), reply_to)
+            if key in self.seen:  # every bot receives the same message, maybe with less reply info
+                self.handle_late_copy(self.seen[key], quoted, reply_to, chat_id, msg, poller)
+                return
+            if len(self.seen_order) == self.seen_order.maxlen:
+                self.seen.pop(self.seen_order[0], None)
+            record = {"line": None, "reply_to": reply_to, "direct": set(), "ids": {}, "reaction": None}
+            if poller:
+                record["ids"][poller.id] = msg["message_id"]
+            self.seen[key] = record
+            self.seen_order.append(key)
+
+            if not self.budget.allow_user(sender.get("id")):
+                log.info("Rate limit hit for user %s", sender.get("id"))
+                return
+            name = sender.get("first_name") or sender.get("username") or "Someone"
+            record["name"] = name
+            self.last_activity[chat_id] = self.now()
+            self.members.setdefault(chat_id, {})[str(sender.get("id"))] = name
+            record["line"] = self.history.add(chat_id, reply_label(name, quoted, self.bots), msg["text"])
+            self.counts[chat_id] = self.counts.get(chat_id, 0) + 1
+            self.save()
+            log.info("Chat %s | %s: %r", chat_id, name, msg["text"])
+            ask = parse_ask(msg["text"], self.bots)
+            if ask is not None:
+                self.start_ask(chat_id, sender.get("id"), *ask)
+                self.maybe_update_notes(chat_id)
+                return
+            news_topic = parse_news(msg["text"], [b.username for b in self.bots]) if self.news_feeds else None
+            if news_topic is not None:
+                self.send_news(chat_id, news_topic)
+                self.maybe_update_notes(chat_id)
+                return
+            topic = parse_debate(msg["text"], [b.username for b in self.bots]) if self.debate_on else None
+            if topic is not None:
+                if topic:
+                    self.start_debate(chat_id, topic)
+                else:
+                    kaypoh = next((b for b in self.bots if b.name == "Kaypoh"), self.bots[0])
+                    self.say_fixed(kaypoh, chat_id, DEBATE_HINT)
+                self.maybe_update_notes(chat_id)
+                return
+            direct = pick_responders(msg["text"], reply_to, self.bots, self.chance, self.rng, self.group_aliases)
+            record["direct"] = {b.name for b in direct}
+            for bot in direct:
+                log.info("Reply decision: %s replies (%s)", bot.name, reply_reason(msg["text"], reply_to, bot, self.group_aliases))
+            run_chain(direct, self.bots, lambda b: self.reply(b, chat_id), self.max_chain)
+            self.maybe_update_notes(chat_id)
+            if not direct and self.reactions_on:
+                record["reaction"] = pick_reaction(self.bots, self.reaction_chance, self.rng)
+                self.try_react(record, chat_id)
+
+    def try_react(self, record, chat_id):
+        """React once, through the chosen bot's own copy of the message (each bot has its own message ids)."""
+        if not record["reaction"]:
+            return
+        bot, emoji = record["reaction"]
+        message_id = record["ids"].get(bot.id)
+        if message_id is None:
+            return  # that bot's poller has not seen the message yet; a late copy tries again
+        record["reaction"] = None
+        log.info("Chat %s | %s reacts %s", chat_id, bot.name, emoji)
+        try:
+            self.api[bot.id].call(
+                "setMessageReaction", chat_id=chat_id, message_id=message_id, reaction=[{"type": "emoji", "emoji": emoji}]
+            )
+        except Exception as e:
+            log.warning("%s reaction error: %s", bot.name, type(e).__name__)
+
+    def handle_late_copy(self, record, quoted, reply_to, chat_id, msg=None, poller=None):
+        """A later poller's copy of a handled message may carry the reply info the first copy lacked."""
+        if poller and msg:
+            record["ids"][poller.id] = msg["message_id"]
+            self.try_react(record, chat_id)
+        if record["line"] is None or reply_to is None or record["reply_to"] is not None:
+            return
+        record["reply_to"] = reply_to
+        record["line"][0] = reply_label(record["name"], quoted, self.bots)
+        self.save()
+        bot = next((b for b in self.bots if b.bot_id == reply_to), None)
+        if bot is None or bot.name in record["direct"]:
+            return
+        record["direct"].add(bot.name)
+        log.info("Reply decision: %s replies (late copy shows reply to it)", bot.name)
+        run_chain([bot], self.bots, lambda b: self.reply(b, chat_id), self.max_chain)
+
+    # -- one reply ---------------------------------------------------------
+
+    def reply(self, bot, chat_id, instruction=None):
+        status = self.budget.take_call(chat_id)
+        if status == "closed":
+            return None
+        if status == "announce":
+            self.send(bot, chat_id, bot.closed_line)
+            return None
+        try:
+            text = self.generate(bot, chat_id, instruction)
+        except Exception as e:
+            log.warning("%s LLM error: %s", bot.name, type(e).__name__)
+            return None
+        if not text:
+            return None
+        text, poll = parse_poll(text)
+        if poll and not self.poll_allowed(bot, chat_id):
+            poll = None
+        if text:
+            self.send(bot, chat_id, text)
+            self.history.add(chat_id, bot.name, text)
+        if poll:
+            self.send_poll(bot, chat_id, *poll)
+            self.history.add(chat_id, bot.name, f"(started a poll: {poll[0]} {' / '.join(poll[1])})")
+        self.last_activity[chat_id] = self.now()
+        self.save()
+        return text or None
+
+    # -- characters start chats ---------------------------------------------
+
+    def timer(self):
+        """Every minute, check whether a quiet group needs an opener."""
+        while True:
+            time.sleep(60)
+            if not self.openers_on:
+                continue
+            for chat_id in self.allowed:
+                try:
+                    self.maybe_open(chat_id)
+                except Exception as e:
+                    log.warning("Opener error: %s", type(e).__name__)
+
+    def maybe_open(self, chat_id):
+        with self.lock:
+            now = self.now()
+            if not should_open(
+                now, self.last_activity[chat_id], self.quiet_hours, self.active_hours,
+                self.opener_counts.get(chat_id), self.openers_per_day,
+            ) or self.budget.remaining(chat_id) < 1:
+                return
+            self.opener_counts.add(chat_id)
+            self.last_activity[chat_id] = now  # spaces out tries if the call fails
+            bot = self.rng.choice(self.bots)
+            log.info("Chat %s | %s starts a chat", chat_id, bot.name)
+            instructions = [opener_instruction(now)]  # only the first speaker opens; chained replies are normal
+            run_chain([bot], self.bots, lambda b: self.reply(b, chat_id, instructions.pop() if instructions else None), self.max_chain)
+
+    def poll_allowed(self, bot, chat_id):
+        """True (and counts it) if this bot may start a poll in this group today."""
+        if not (self.polls_on and bot.polls) or self.poll_counts.get(chat_id) >= self.polls_per_day:
+            return False
+        self.poll_counts.add(chat_id)
+        return True
+
+    def send_poll(self, bot, chat_id, question, options):
+        log.info("Chat %s | %s poll: %r %r", chat_id, bot.name, question, options)
+        try:
+            self.api[bot.id].call(
+                "sendPoll", chat_id=chat_id, question=question, options=[{"text": o} for o in options], is_anonymous=False
+            )
+        except Exception as e:
+            log.warning("%s poll error: %s", bot.name, type(e).__name__)
+
+    def save(self):
+        try:
+            save_state(self.state_path, self.history, self.members, self.notes, self.counts)
+        except OSError as e:
+            log.warning("Cannot save state: %s", type(e).__name__)
+
+    def send(self, bot, chat_id, text):
+        log.info("Chat %s | %s: %r", chat_id, bot.name, text)
+        try:
+            self.api[bot.id].call("sendMessage", chat_id=chat_id, text=text)
+        except Exception as e:
+            log.warning("%s send error: %s", bot.name, type(e).__name__)

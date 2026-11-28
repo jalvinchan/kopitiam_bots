@@ -1,0 +1,270 @@
+"""Tests for kopitiam: relay. No network."""
+
+import random
+from types import SimpleNamespace
+from datetime import datetime, timedelta
+from kopitiam.routing import pick_responders, reply_reason, pick_reaction, parse_active_hours, should_open, opener_instruction, chain_targets
+from kopitiam.characters import format_now, reply_label
+from helpers import K, A, L, BOTS, FixedRng, names, make_relay
+
+
+# --- one human message seen by every bot's poller ---
+
+
+def update_for_poller(message_id):
+    """Same human message as one bot's getUpdates delivers it (message_id differs per bot)."""
+    return {"message": {
+        "message_id": message_id, "date": 1000, "text": "@auntie_bot what do you think of ah lian?",
+        "chat": {"id": -1, "type": "group"}, "from": {"id": 7, "is_bot": False, "first_name": "Ali"},
+    }}
+
+
+def test_three_pollers_one_message_replies_once_within_cap(monkeypatch):
+    # Every reply tags the other two bots, so chaining is always possible.
+    replies = {
+        "Kaypoh": "@auntie_bot @ahlian_bot wah",
+        "Auntie": "@kaypoh_bot @ahlian_bot aiyo",
+        "Ah Lian": "@kaypoh_bot @auntie_bot eh",
+    }
+    relay, sent = make_relay(monkeypatch, replies)
+    for message_id in (11, 22, 33):
+        relay.handle_update(update_for_poller(message_id))
+    # direct: Auntie (tag) + Ah Lian (name) = 2, plus max_chain 2
+    assert len(sent) <= 4
+    assert relay.history.render(-1).count("Ali:") == 1
+
+
+def test_same_message_id_twice_is_still_handled_once(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
+    relay.handle_update(update_for_poller(11))
+    relay.handle_update(update_for_poller(11))
+    assert sent == ["Auntie", "Ah Lian"]
+
+
+def test_two_different_messages_are_both_handled(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
+    first = update_for_poller(11)
+    second = update_for_poller(12)
+    second["message"]["date"] = 1005
+    relay.handle_update(first)
+    relay.handle_update(second)
+    assert len(sent) == 4
+
+
+# --- group ping ---
+
+GROUP = ("all", "yall")
+
+
+def test_group_word_pings_everyone_and_reason_is_all():
+    got = pick_responders("Hi all !", None, [K, A, L], 0.0, FixedRng(0.99), GROUP)
+    assert names(got) == names([K, A, L])
+    assert reply_reason("Hi all !", None, K, GROUP) == "all"
+    assert names(pick_responders("all good", None, [K, A, L], 0.0, FixedRng(0.99), GROUP)) == names([K, A, L])
+
+
+def test_group_word_variants_and_whole_word_only():
+    for text in ("hey YALL", "hey y'all", "hey y\u2019all", "ALL of you"):
+        assert len(pick_responders(text, None, [K, A, L], 0.0, FixedRng(0.99), GROUP)) == 3
+    for text in ("small talk", "ball", "yallah"):
+        assert pick_responders(text, None, [K, A, L], 0.0, FixedRng(0.99), GROUP) == []
+
+
+def test_group_word_in_bot_line_pings_nobody(monkeypatch):
+    # Bot line has "all" but names nobody: chain_targets must find nobody.
+    assert chain_targets("hello all of you", K, [K, A, L], 2) == []
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": "hi all!", "Auntie": "hi all!", "Ah Lian": "hi all!"})
+    relay.group_aliases = GROUP
+    relay.handle_update({"message": {
+        "message_id": 1, "date": 1, "text": "Hi all !",
+        "chat": {"id": -1, "type": "group"}, "from": {"id": 7, "is_bot": False, "first_name": "Ali"},
+    }})
+    assert sent == ["Kaypoh", "Auntie", "Ah Lian"]
+
+
+def test_format_now_with_fixed_clock():
+    from zoneinfo import ZoneInfo
+
+    fixed = datetime(2026, 11, 28, 22, 22, tzinfo=ZoneInfo("Asia/Singapore"))
+    assert format_now(fixed, "Asia/Singapore") == "Sat 28 Nov 2026, 10.22pm (Singapore)"
+    assert format_now(fixed.replace(hour=0, minute=5), "America/New_York") == "Sat 28 Nov 2026, 12.05am (New York)"
+
+
+def reply_update(quoted):
+    update = update_for_poller(11)
+    update["message"]["text"] = "lol true"
+    update["message"]["reply_to_message"] = quoted
+    return update
+
+
+def test_reply_to_bot_puts_quote_in_history(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
+    relay.handle_update(reply_update({"text": "aiyo so expensive", "from": {"id": 2, "is_bot": True}}))
+    assert relay.history.render(-1) == 'Ali (replying to Auntie: "aiyo so expensive"): lol true'
+
+
+def test_reply_to_human_uses_first_name(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
+    relay.handle_update(reply_update({"text": "hello", "from": {"id": 9, "first_name": "Bob"}}))
+    assert relay.history.render(-1) == 'Ali (replying to Bob: "hello"): lol true'
+
+
+def test_reply_quote_is_trimmed_and_flattened():
+    label = reply_label("Ali", {"text": "a\n" + "b" * 300, "from": {"id": 9, "first_name": "Bob"}}, BOTS)
+    assert label == 'Ali (replying to Bob: "a ' + "b" * 198 + '...")'
+
+
+def test_plain_message_has_no_reply_label():
+    assert reply_label("Ali", {}, BOTS) == "Ali"
+
+
+def test_late_copy_with_reply_info_makes_that_bot_answer_once(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
+    plain = reply_update({})
+    del plain["message"]["reply_to_message"]  # Kaypoh's poller: no reply info
+    relay.handle_update(plain)
+    assert sent == []
+    relay.handle_update(reply_update({"text": "see you at 2am", "from": {"id": 2, "is_bot": True}}))  # Auntie's poller
+    relay.handle_update(reply_update({"text": "see you at 2am", "from": {"id": 2, "is_bot": True}}))
+    assert sent == ["Auntie"]
+    assert relay.history.render(-1) == 'Ali (replying to Auntie: "see you at 2am"): lol true'
+
+
+def test_late_copy_does_not_double_reply_when_first_copy_had_it(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
+    with_reply = reply_update({"text": "x", "from": {"id": 2, "is_bot": True}})
+    plain = reply_update({})
+    del plain["message"]["reply_to_message"]
+    relay.handle_update(with_reply)
+    relay.handle_update(plain)
+    assert sent == ["Auntie"]
+
+
+# --- emoji reactions ---
+
+
+def test_pick_reaction_uses_own_emoji_and_chance():
+    assert pick_reaction(BOTS, 0.15, FixedRng(0.5)) is None
+    bot, emoji = pick_reaction(BOTS, 0.15, RollThenRandom(0.0))
+    assert emoji == bot.reaction_emojis[0]
+    assert pick_reaction([SimpleNamespace(name="x", reaction_emojis=())], 1.0, random.Random(1)) is None
+
+
+class RollThenRandom(random.Random):
+    """First random() is 0.0 (chance passes); the rest is normal."""
+
+    def __init__(self, first):
+        super().__init__(1)
+        self.first = [first]
+
+    def random(self):
+        return self.first.pop() if self.first else super().random()
+
+
+def test_reaction_goes_through_the_chosen_bots_own_message_id(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {}, reactions=True, reaction_chance=1.0)
+    relay.rng = random.Random(3)
+    calls = []
+
+    class FakeApi:
+        def __init__(self, bot):
+            self.bot = bot
+
+        def call(self, method, **params):
+            calls.append((self.bot.name, method, params))
+
+    relay.api = {b.id: FakeApi(b) for b in BOTS}
+    update = {"message": {"message_id": 0, "date": 5, "text": "lol", "chat": {"id": -1, "type": "group"},
+                          "from": {"id": 7, "is_bot": False, "first_name": "Ali"}}}
+    ids = {"Kaypoh": 11, "Auntie": 22, "Ah Lian": 33}
+    for b in BOTS:  # each poller delivers its own copy
+        copy = {"message": dict(update["message"], message_id=ids[b.name])}
+        relay.handle_update(copy, b)
+    assert sent == []  # no reply
+    assert len(calls) == 1  # reacts once, not once per copy
+    name, method, params = calls[0]
+    assert method == "setMessageReaction" and params["message_id"] == ids[name]
+    assert params["reaction"][0]["emoji"] in {"Kaypoh": "👀", "Auntie": "👍", "Ah Lian": "💅"}[name]
+
+
+def test_no_reaction_when_switched_off_or_a_bot_replies(monkeypatch):
+    for extra, text in (({"reactions": False}, "lol"), ({"reactions": True, "reaction_chance": 1.0}, "@auntie_bot hi")):
+        relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None}, **extra)
+        calls = []
+        relay.api = {b.id: SimpleNamespace(call=lambda *a, **k: calls.append(a)) for b in BOTS}
+        relay.handle_update({"message": {"message_id": 1, "date": 5, "text": text, "chat": {"id": -1, "type": "group"},
+                                         "from": {"id": 7, "is_bot": False, "first_name": "Ali"}}}, K)
+        assert calls == []
+
+
+# --- characters start chats ---
+
+HOURS = parse_active_hours("08:00-23:00")
+
+
+def test_should_open_needs_quiet_daytime_and_room_under_limit():
+    from datetime import time
+
+    assert HOURS == (time(8, 0), time(23, 0))
+    noon = datetime(2026, 11, 26, 12, 0)
+    long_ago, recent = noon - timedelta(hours=3), noon - timedelta(hours=2, minutes=59)
+    assert should_open(noon, long_ago, 3, HOURS, 0, 3)
+    assert not should_open(noon, recent, 3, HOURS, 0, 3)
+    assert not should_open(noon, long_ago, 3, HOURS, 3, 3)
+    assert not should_open(noon.replace(hour=7, minute=59), long_ago, 3, HOURS, 0, 3)
+    assert not should_open(noon.replace(hour=23), long_ago, 3, HOURS, 0, 3)
+
+
+def test_opener_instruction_fits_time_of_day():
+    thursday, friday = datetime(2026, 11, 26), datetime(2026, 11, 27)
+    assert "morning" in opener_instruction(thursday.replace(hour=9))
+    assert "lunch" in opener_instruction(thursday.replace(hour=12))
+    assert "afternoon" in opener_instruction(thursday.replace(hour=15))
+    assert "evening" in opener_instruction(thursday.replace(hour=20))
+    assert "Friday night" in opener_instruction(friday.replace(hour=20))
+    assert "evening" in opener_instruction(thursday.replace(hour=20)) and "quiet" in opener_instruction(thursday)
+
+
+def opener_relay(monkeypatch, now, **extra):
+    relay, _ = make_relay(monkeypatch, {}, daily_call_cap=5, **extra)
+    relay.clock = lambda tz: now[0].replace(tzinfo=tz)  # naive test times become local times
+    relay.last_activity = {-1: relay.now() - timedelta(hours=4)}
+    spoken = []
+
+    def fake_reply(bot, chat_id, instruction=None):
+        spoken.append((bot.name, instruction))
+        relay.last_activity[chat_id] = relay.now()
+        return "hi"  # names nobody, so no chain
+
+    monkeypatch.setattr(relay, "reply", fake_reply)
+    return relay, spoken
+
+
+def test_opener_posts_once_with_instruction_and_respects_daily_limit(monkeypatch):
+    now = [datetime(2026, 11, 26, 12, 0)]
+    relay, spoken = opener_relay(monkeypatch, now, openers_per_day=2)
+    relay.maybe_open(-1)
+    assert len(spoken) == 1 and "lunch" in spoken[0][1]
+    relay.maybe_open(-1)  # chat is not quiet any more
+    assert len(spoken) == 1
+    for _ in range(3):
+        now[0] += timedelta(hours=4) if now[0].hour < 18 else timedelta(minutes=1)
+        relay.last_activity[-1] = relay.now() - timedelta(hours=4)
+        relay.maybe_open(-1)
+    assert len(spoken) == 2  # limit 2 per day
+
+
+def test_opener_skips_when_daily_cap_is_used_up(monkeypatch):
+    now = [datetime(2026, 11, 26, 12, 0)]
+    relay, spoken = opener_relay(monkeypatch, now)
+    relay.budget.calls[-1] = relay.budget.daily_cap
+    relay.maybe_open(-1)
+    assert spoken == []
+
+
+def test_instruction_reaches_the_prompt(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {})
+    seen = []
+    relay.complete = lambda model, system, prompt: seen.append(prompt) or "hi"
+    relay.generate(SimpleNamespace(id="auntie", name="Auntie", model="m", persona="p"), -1, "The chat has been quiet; start a conversation.")
+    assert "next message. The chat has been quiet; start a conversation. Reply with" in seen[0]
