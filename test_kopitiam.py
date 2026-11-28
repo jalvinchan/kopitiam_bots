@@ -1001,10 +1001,11 @@ def test_parse_ask():
     assert parse_ask("/asking", BOTS) is None and parse_ask("hi /ask x", BOTS) is None
 
 
-def test_ask_command_is_search_only_and_has_no_shell():
+def test_ask_command_is_search_and_fetch_only_and_has_no_shell():
     cmd = ask_command("/bin/claude", "q?", datetime(2026, 11, 29).date(), "claude-sonnet-5-5")
     assert cmd[:3] == ["/bin/claude", "-p", "q?"]
-    assert cmd[cmd.index("--tools") + 1] == "WebSearch" and cmd[cmd.index("--allowedTools") + 1] == "WebSearch"
+    for flag in ("--tools", "--allowedTools"):
+        assert sorted(cmd[cmd.index(flag) + 1].split(",")) == ["WebFetch", "WebSearch"]
     assert cmd[cmd.index("--setting-sources") + 1] == "" and "--strict-mcp-config" in cmd
     assert cmd[cmd.index("--permission-mode") + 1] == "dontAsk" and cmd[cmd.index("--model") + 1] == "claude-sonnet-5-5"
     assert "2026" in cmd[cmd.index("--append-system-prompt") + 1]
