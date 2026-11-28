@@ -93,6 +93,17 @@ def reply_reason(text, reply_to_bot_id, bot, group_aliases=()):
     return "jump-in"
 
 
+def pick_reaction(bots, chance, rng):
+    """(bot, emoji) for a random character to react with, or None. No LLM call."""
+    if rng.random() >= chance:
+        return None
+    candidates = [b for b in bots if b.reaction_emojis]
+    if not candidates:
+        return None
+    bot = rng.choice(candidates)
+    return bot, rng.choice(bot.reaction_emojis)
+
+
 def message_key(msg):
     """Identity of a human message that is the same for every bot's poller.
 
@@ -289,6 +300,7 @@ class Bot:
     aliases: tuple = ()
     username: str = ""
     bot_id: int = 0
+    reaction_emojis: tuple = ()
 
 
 class TelegramError(Exception):
@@ -337,6 +349,7 @@ def load_bots(config, default_model):
                 persona=shared + "\n\n" + persona,
                 token=token,
                 aliases=tuple(c.get("aliases", [c["name"]])),
+                reaction_emojis=tuple(c.get("reaction_emojis", [])),
             )
         )
     return bots
@@ -349,6 +362,8 @@ class Relay:
         self.chance = s["jump_in_chance"]
         self.max_chain = s["max_chain"]
         self.group_aliases = tuple(s.get("group_aliases", []))
+        self.reactions_on = s.get("reactions", True)
+        self.reaction_chance = s.get("reaction_chance", 0.15)
         self.max_tokens = s["max_tokens"]
         self.timezone = s.get("timezone", "Asia/Singapore")
         self.clock = datetime.now
@@ -389,12 +404,13 @@ class Relay:
                     params["offset"] = offset
                 for update in api.call("getUpdates", **params):
                     offset = update["update_id"] + 1
-                    self.handle_update(update)
+                    self.handle_update(update, bot)
             except Exception as e:  # keep polling whatever happens; never print URLs
                 log.warning("%s poll error: %s %s", bot.name, type(e).__name__, e if isinstance(e, TelegramError) else "")
                 time.sleep(5)
 
-    def handle_update(self, update):
+    def handle_update(self, update, poller=None):
+        """Handle one update. `poller` is the bot whose getUpdates call returned it."""
         msg = update.get("message")
         if not msg or not msg.get("text"):
             return
@@ -414,11 +430,13 @@ class Relay:
             reply_to = quoted.get("from", {}).get("id")
             log.info("Update copy | chat %s | from %s | reply_to %s", chat_id, sender.get("id"), reply_to)
             if key in self.seen:  # every bot receives the same message, maybe with less reply info
-                self.handle_late_copy(self.seen[key], quoted, reply_to, chat_id)
+                self.handle_late_copy(self.seen[key], quoted, reply_to, chat_id, msg, poller)
                 return
             if len(self.seen_order) == self.seen_order.maxlen:
                 self.seen.pop(self.seen_order[0], None)
-            record = {"line": None, "reply_to": reply_to, "direct": set()}
+            record = {"line": None, "reply_to": reply_to, "direct": set(), "ids": {}, "reaction": None}
+            if poller:
+                record["ids"][poller.id] = msg["message_id"]
             self.seen[key] = record
             self.seen_order.append(key)
 
@@ -436,9 +454,32 @@ class Relay:
             for bot in direct:
                 log.info("Reply decision: %s replies (%s)", bot.name, reply_reason(msg["text"], reply_to, bot, self.group_aliases))
             run_chain(direct, self.bots, lambda b: self.reply(b, chat_id), self.max_chain)
+            if not direct and self.reactions_on:
+                record["reaction"] = pick_reaction(self.bots, self.reaction_chance, self.rng)
+                self.try_react(record, chat_id)
 
-    def handle_late_copy(self, record, quoted, reply_to, chat_id):
+    def try_react(self, record, chat_id):
+        """React once, through the chosen bot's own copy of the message (each bot has its own message ids)."""
+        if not record["reaction"]:
+            return
+        bot, emoji = record["reaction"]
+        message_id = record["ids"].get(bot.id)
+        if message_id is None:
+            return  # that bot's poller has not seen the message yet; a late copy tries again
+        record["reaction"] = None
+        log.info("Chat %s | %s reacts %s", chat_id, bot.name, emoji)
+        try:
+            self.api[bot.id].call(
+                "setMessageReaction", chat_id=chat_id, message_id=message_id, reaction=[{"type": "emoji", "emoji": emoji}]
+            )
+        except Exception as e:
+            log.warning("%s reaction error: %s", bot.name, type(e).__name__)
+
+    def handle_late_copy(self, record, quoted, reply_to, chat_id, msg=None, poller=None):
         """A later poller's copy of a handled message may carry the reply info the first copy lacked."""
+        if poller and msg:
+            record["ids"][poller.id] = msg["message_id"]
+            self.try_react(record, chat_id)
         if record["line"] is None or reply_to is None or record["reply_to"] is not None:
             return
         record["reply_to"] = reply_to

@@ -9,11 +9,11 @@ import pytest
 import tempfile
 from pathlib import Path
 
-from kopitiam import load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, pick_responders, reply_reason, run_chain
+from kopitiam import load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, pick_reaction, pick_responders, reply_reason, run_chain
 
-K = SimpleNamespace(name="Kaypoh", username="kaypoh_bot", bot_id=1, aliases=("Kaypoh",))
-A = SimpleNamespace(name="Auntie", username="auntie_bot", bot_id=2, aliases=("Auntie", "Aunty"))
-L = SimpleNamespace(name="Ah Lian", username="ahlian_bot", bot_id=3, aliases=("Ah Lian", "Ahlian"))
+K = SimpleNamespace(id="kaypoh", name="Kaypoh", username="kaypoh_bot", bot_id=1, aliases=("Kaypoh",), reaction_emojis=("👀",))
+A = SimpleNamespace(id="auntie", name="Auntie", username="auntie_bot", bot_id=2, aliases=("Auntie", "Aunty"), reaction_emojis=("👍",))
+L = SimpleNamespace(id="ahlian", name="Ah Lian", username="ahlian_bot", bot_id=3, aliases=("Ah Lian", "Ahlian"), reaction_emojis=("💅",))
 BOTS = [K, A, L]
 
 
@@ -246,14 +246,15 @@ def test_reply_reason():
 # --- one human message seen by every bot's poller ---
 
 
-def make_relay(monkeypatch, replies):
+def make_relay(monkeypatch, replies, **extra):
     """Relay with fake replies. `replies[bot.name]` is the text that bot sends."""
     from kopitiam import Relay
 
     settings = dict(
         allowed_chat_ids=[-1], jump_in_chance=0.0, max_chain=2, max_tokens=10,
-        history_size=30, daily_call_cap=100, user_msgs_per_min=100,
+        history_size=30, daily_call_cap=100, user_msgs_per_min=100, reactions=False,
     )
+    settings.update(extra)
     state_path = Path(tempfile.mkdtemp()) / "state.json"  # never touch the real state.json
     relay = Relay({"settings": settings}, BOTS, "deepseek", "key", state_path)
     sent = []
@@ -410,7 +411,7 @@ def test_rename_updates_member_and_prompt_lists_members(monkeypatch):
     relay.members[-1] = {"7": "Ali"}
     relay.members[-1]["7"] = "Jacob"  # same user id, new name
     relay.members[-1]["8"] = "Mei"
-    bot = SimpleNamespace(name="Auntie", model="m", persona="persona")
+    bot = SimpleNamespace(id="auntie", name="Auntie", model="m", persona="persona")
     relay.generate(bot, -1)
     system, prompt = seen[0]
     assert "People in this group: Jacob, Mei\nNow:" in prompt
@@ -439,3 +440,60 @@ def test_missing_or_broken_state_starts_empty(tmp_path):
         h, members = History(), {}
         load_state(path, h, members)
         assert h.chats == {} and members == {}
+
+
+# --- emoji reactions ---
+
+
+def test_pick_reaction_uses_own_emoji_and_chance():
+    assert pick_reaction(BOTS, 0.15, FixedRng(0.5)) is None
+    bot, emoji = pick_reaction(BOTS, 0.15, RollThenRandom(0.0))
+    assert emoji == bot.reaction_emojis[0]
+    assert pick_reaction([SimpleNamespace(name="x", reaction_emojis=())], 1.0, random.Random(1)) is None
+
+
+class RollThenRandom(random.Random):
+    """First random() is 0.0 (chance passes); the rest is normal."""
+
+    def __init__(self, first):
+        super().__init__(1)
+        self.first = [first]
+
+    def random(self):
+        return self.first.pop() if self.first else super().random()
+
+
+def test_reaction_goes_through_the_chosen_bots_own_message_id(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {}, reactions=True, reaction_chance=1.0)
+    relay.rng = random.Random(3)
+    calls = []
+
+    class FakeApi:
+        def __init__(self, bot):
+            self.bot = bot
+
+        def call(self, method, **params):
+            calls.append((self.bot.name, method, params))
+
+    relay.api = {b.id: FakeApi(b) for b in BOTS}
+    update = {"message": {"message_id": 0, "date": 5, "text": "lol", "chat": {"id": -1, "type": "group"},
+                          "from": {"id": 7, "is_bot": False, "first_name": "Ali"}}}
+    ids = {"Kaypoh": 11, "Auntie": 22, "Ah Lian": 33}
+    for b in BOTS:  # each poller delivers its own copy
+        copy = {"message": dict(update["message"], message_id=ids[b.name])}
+        relay.handle_update(copy, b)
+    assert sent == []  # no reply
+    assert len(calls) == 1  # reacts once, not once per copy
+    name, method, params = calls[0]
+    assert method == "setMessageReaction" and params["message_id"] == ids[name]
+    assert params["reaction"][0]["emoji"] in {"Kaypoh": "👀", "Auntie": "👍", "Ah Lian": "💅"}[name]
+
+
+def test_no_reaction_when_switched_off_or_a_bot_replies(monkeypatch):
+    for extra, text in (({"reactions": False}, "lol"), ({"reactions": True, "reaction_chance": 1.0}, "@auntie_bot hi")):
+        relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None}, **extra)
+        calls = []
+        relay.api = {b.id: SimpleNamespace(call=lambda *a, **k: calls.append(a)) for b in BOTS}
+        relay.handle_update({"message": {"message_id": 1, "date": 5, "text": text, "chat": {"id": -1, "type": "group"},
+                                         "from": {"id": 7, "is_bot": False, "first_name": "Ali"}}}, K)
+        assert calls == []

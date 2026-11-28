@@ -94,6 +94,14 @@ The relay writes `kopitiam.log` in the project folder (and to the console). It r
 
 The relay saves each group's recent history and the first names of people who have spoken to `state.json` in the project folder, and reloads it at start-up. A missing or broken file means an empty start (a warning goes to the log). It holds your friends' messages, so keep it private. It is gitignored. Delete it to reset.
 
+## Fun features
+
+Each one has a switch in `config.toml` under `[settings]`. Their LLM calls count toward `daily_call_cap`.
+
+### Emoji reactions
+
+`reactions = true`, `reaction_chance = 0.15`. On a human message nobody answers, one random character may react with an emoji from its own `reaction_emojis` list (per character in `config.toml`; use only emojis Telegram allows for bots). No LLM call. The reaction goes through that character's own copy of the message.
+
 ## Tests
 
 ```
