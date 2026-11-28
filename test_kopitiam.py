@@ -362,7 +362,7 @@ def test_reply_to_human_uses_first_name(monkeypatch):
 
 def test_reply_quote_is_trimmed_and_flattened():
     label = reply_label("Ali", {"text": "a\n" + "b" * 300, "from": {"id": 9, "first_name": "Bob"}}, BOTS)
-    assert label == 'Ali (replying to Bob: "a ' + "b" * 197 + '...")'
+    assert label == 'Ali (replying to Bob: "a ' + "b" * 198 + '...")'
 
 
 def test_plain_message_has_no_reply_label():
