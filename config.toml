@@ -18,6 +18,8 @@ user_msgs_per_min = 10   # per user; extra messages are ignored
 # Fun features. Each has an on/off switch; all their LLM calls count toward daily_call_cap.
 reactions = true         # a character may react with an emoji to a message nobody answers
 reaction_chance = 0.15   # chance per such message
+polls = true             # Kaypoh may end a reply with a poll marker; the relay posts it as a poll
+polls_per_day = 2        # per group
 daily_events = true      # each character gets one line from events/<id>.txt per day ("Today for you: ...")
 
 # One block per character. "id" names the files: personas/<id>.md and
@@ -31,6 +33,7 @@ id = "kaypoh"
 name = "Kaypoh"
 aliases = ["Kaypoh"]
 reaction_emojis = ["👀", "🤔", "😱", "🤩", "🔥", "😁"]
+polls = true
 closed_line = "Aiyo, I also need rest lah! Kaypoh closing shop for today, tomorrow I come back and ask you all everything ah."
 
 [[characters]]

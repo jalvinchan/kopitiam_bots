@@ -111,6 +111,38 @@ def pick_event(events, day, name):
     return random.Random(f"{day.isoformat()}-{name}").choice(list(events))
 
 
+POLL_MARKER = re.compile(r"\[poll:([^\]]*)\]", re.IGNORECASE)
+
+
+def parse_poll(text):
+    """Split a reply into (text without poll markers, (question, options) or None).
+
+    Marker: [poll: Question? | Option A | Option B]. It needs 2-4 options; a bad one is just stripped.
+    """
+    poll = None
+    for m in POLL_MARKER.finditer(text):
+        parts = [p.strip() for p in m.group(1).split("|")]
+        question, options = parts[0], parts[1:]
+        if poll is None and question and 2 <= len(options) <= 4 and all(options):
+            poll = (question[:300], [o[:100] for o in options])
+    return POLL_MARKER.sub("", text).strip(), poll
+
+
+class DailyCounter:
+    """Counts per key that start again each local day. `now` returns a datetime."""
+
+    def __init__(self, now=datetime.now):
+        self.now = now
+        self.counts = {}  # key -> (day, count)
+
+    def get(self, key):
+        day, count = self.counts.get(key, (None, 0))
+        return count if day == self.now().date() else 0
+
+    def add(self, key):
+        self.counts[key] = (self.now().date(), self.get(key) + 1)
+
+
 def message_key(msg):
     """Identity of a human message that is the same for every bot's poller.
 
@@ -309,6 +341,7 @@ class Bot:
     bot_id: int = 0
     reaction_emojis: tuple = ()
     events: tuple = ()
+    polls: bool = False
 
 
 class TelegramError(Exception):
@@ -361,6 +394,7 @@ def load_bots(config, default_model):
                 aliases=tuple(c.get("aliases", [c["name"]])),
                 reaction_emojis=tuple(c.get("reaction_emojis", [])),
                 events=events,
+                polls=c.get("polls", False),
             )
         )
     return bots
@@ -373,6 +407,8 @@ class Relay:
         self.chance = s["jump_in_chance"]
         self.max_chain = s["max_chain"]
         self.group_aliases = tuple(s.get("group_aliases", []))
+        self.polls_on = s.get("polls", True)
+        self.polls_per_day = s.get("polls_per_day", 2)
         self.events_on = s.get("daily_events", True)
         self.reactions_on = s.get("reactions", True)
         self.reaction_chance = s.get("reaction_chance", 0.15)
@@ -402,6 +438,7 @@ class Relay:
         self.seen = {}  # message key -> what the first copy decided
         self.seen_order = deque(maxlen=1000)
         self.warned = set()
+        self.poll_counts = DailyCounter(lambda: self.clock(ZoneInfo(self.timezone)))
         self.api = {}
 
     # -- polling -----------------------------------------------------------
@@ -520,10 +557,33 @@ class Relay:
             return None
         if not text:
             return None
-        self.send(bot, chat_id, text)
-        self.history.add(chat_id, bot.name, text)
+        text, poll = parse_poll(text)
+        if poll and not self.poll_allowed(bot, chat_id):
+            poll = None
+        if text:
+            self.send(bot, chat_id, text)
+            self.history.add(chat_id, bot.name, text)
+        if poll:
+            self.send_poll(bot, chat_id, *poll)
+            self.history.add(chat_id, bot.name, f"(started a poll: {poll[0]} {' / '.join(poll[1])})")
         self.save()
-        return text
+        return text or None
+
+    def poll_allowed(self, bot, chat_id):
+        """True (and counts it) if this bot may start a poll in this group today."""
+        if not (self.polls_on and bot.polls) or self.poll_counts.get(chat_id) >= self.polls_per_day:
+            return False
+        self.poll_counts.add(chat_id)
+        return True
+
+    def send_poll(self, bot, chat_id, question, options):
+        log.info("Chat %s | %s poll: %r %r", chat_id, bot.name, question, options)
+        try:
+            self.api[bot.id].call(
+                "sendPoll", chat_id=chat_id, question=question, options=[{"text": o} for o in options], is_anonymous=False
+            )
+        except Exception as e:
+            log.warning("%s poll error: %s", bot.name, type(e).__name__)
 
     def save(self):
         try:

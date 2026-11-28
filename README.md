@@ -106,6 +106,10 @@ Each one has a switch in `config.toml` under `[settings]`. Their LLM calls count
 
 `daily_events = true`. `events/<id>.txt` holds one short event per line. Each local day every character gets one (picked from the date and the name, so it stays the same all day) as "Today for you: ..." near the end of its request. Edit the files to change the events.
 
+### Polls
+
+`polls = true`, `polls_per_day = 2` (per group). Characters with `polls = true` in `config.toml` (only Kaypoh) may end a reply with `[poll: Question? | Option A | Option B]` (2-4 options). The relay removes the marker, posts the text, then posts a non-anonymous poll from that character's bot. Over the limit or malformed: the marker is just removed. Kaypoh's persona says to use it rarely.
+
 ## Tests
 
 ```

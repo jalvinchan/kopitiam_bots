@@ -9,7 +9,7 @@ import pytest
 import tempfile
 from pathlib import Path
 
-from kopitiam import load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, pick_event, pick_reaction, pick_responders, reply_reason, run_chain
+from kopitiam import load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, DailyCounter, parse_poll, pick_event, pick_reaction, pick_responders, reply_reason, run_chain
 
 K = SimpleNamespace(id="kaypoh", name="Kaypoh", username="kaypoh_bot", bot_id=1, aliases=("Kaypoh",), reaction_emojis=("👀",))
 A = SimpleNamespace(id="auntie", name="Auntie", username="auntie_bot", bot_id=2, aliases=("Auntie", "Aunty"), reaction_emojis=("👍",))
@@ -532,3 +532,61 @@ def test_event_files_have_about_twenty_lines():
     for name in ("kaypoh", "auntie", "ahlian"):
         lines = [l for l in (Path(__file__).parent / "events" / f"{name}.txt").read_text().splitlines() if l.strip()]
         assert 15 <= len(lines) <= 25
+
+
+# --- polls ---
+
+
+def test_parse_poll_strips_marker_and_returns_poll():
+    text, poll = parse_poll("Eh which one ah?\n[poll: Kopi or teh? | Kopi | Teh]")
+    assert text == "Eh which one ah?"
+    assert poll == ("Kopi or teh?", ["Kopi", "Teh"])
+
+
+def test_parse_poll_bad_markers_are_only_stripped():
+    for bad in ("[poll: Only question?]", "[poll: Q? | A]", "[poll: Q? | A | B | C | D | E]", "[poll: | A | B]", "[poll: Q? | A | | B]"):
+        assert parse_poll(f"hi {bad}") == ("hi", None)
+    assert parse_poll("no marker here") == ("no marker here", None)
+
+
+def test_daily_counter_resets_next_day():
+    day = [datetime(2026, 11, 28, 10)]
+    c = DailyCounter(lambda: day[0])
+    c.add("g")
+    c.add("g")
+    assert c.get("g") == 2 and c.get("other") == 0
+    day[0] += timedelta(days=1)
+    assert c.get("g") == 0
+
+
+def poll_relay(monkeypatch, text, **extra):
+    relay, _ = make_relay(monkeypatch, {}, **extra)
+    relay.reply = type(relay).reply.__get__(relay)  # make_relay fakes reply; these tests need the real one
+    calls = []
+    relay.api = {b.id: SimpleNamespace(call=lambda method, _b=b, **p: calls.append((_b.name, method, p))) for b in BOTS}
+    relay.generate = lambda bot, chat_id: text
+    return relay, calls
+
+
+def test_kaypoh_poll_is_posted_after_text_and_limited_per_day(monkeypatch):
+    K.polls = True
+    relay, calls = poll_relay(monkeypatch, "Wah who win ah?\n[poll: Who win? | Auntie | Ah Lian]", polls_per_day=2)
+    for _ in range(3):
+        assert relay.reply(K, -1) == "Wah who win ah?"
+    methods = [m for _, m, _ in calls]
+    assert methods == ["sendMessage", "sendPoll", "sendMessage", "sendPoll", "sendMessage"]  # third poll refused
+    poll = calls[1][2]
+    assert poll["question"] == "Who win?" and poll["options"] == [{"text": "Auntie"}, {"text": "Ah Lian"}] and poll["is_anonymous"] is False
+    assert "[poll" not in relay.history.render(-1)
+
+
+def test_poll_from_other_character_or_switched_off_is_only_stripped(monkeypatch):
+    A.polls = False
+    relay, calls = poll_relay(monkeypatch, "hmm [poll: Q? | A | B]")
+    relay.reply(A, -1)
+    assert [m for _, m, _ in calls] == ["sendMessage"]
+    assert calls[0][2]["text"] == "hmm"
+    K.polls = True
+    relay, calls = poll_relay(monkeypatch, "hmm [poll: Q? | A | B]", polls=False)
+    relay.reply(K, -1)
+    assert [m for _, m, _ in calls] == ["sendMessage"]
