@@ -233,19 +233,21 @@ class History:
         return "\n".join(f"{who}: {text}" for who, text in self.chats.get(chat_id, ()))
 
 
-def save_state(path, history, members):
-    """Write history and members to `path` via a temp file, so a crash cannot leave a half-written file."""
+def save_state(path, history, members, notes=None, counts=None):
+    """Write history, members, notes and message counts to `path` via a temp file, so a crash cannot leave a half-written file."""
     state = {
         "history": {str(chat): list(lines) for chat, lines in history.chats.items()},
         "members": {str(chat): names for chat, names in members.items()},
+        "notes": {str(chat): by_bot for chat, by_bot in (notes or {}).items()},
+        "counts": {str(chat): n for chat, n in (counts or {}).items()},
     }
     tmp = Path(f"{path}.tmp")
     tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, path)
 
 
-def load_state(path, history, members):
-    """Fill `history` and `members` from `path`. A missing or broken file leaves them empty."""
+def load_state(path, history, members, notes=None, counts=None):
+    """Fill `history`, `members`, `notes` and `counts` from `path`. A missing or broken file leaves them empty."""
     try:
         state = json.loads(Path(path).read_text(encoding="utf-8"))
         loaded_history = {
@@ -256,6 +258,11 @@ def load_state(path, history, members):
             int(chat): {str(uid): str(name) for uid, name in names.items()}
             for chat, names in state["members"].items()
         }
+        loaded_notes = {
+            int(chat): {str(bot): [str(line) for line in lines] for bot, lines in by_bot.items()}
+            for chat, by_bot in state.get("notes", {}).items()
+        }
+        loaded_counts = {int(chat): int(n) for chat, n in state.get("counts", {}).items()}
     except FileNotFoundError:
         log.warning("No %s yet: starting with empty history", Path(path).name)
         return
@@ -264,11 +271,26 @@ def load_state(path, history, members):
         return
     history.chats.update(loaded_history)
     members.update(loaded_members)
+    if notes is not None:
+        notes.update(loaded_notes)
+    if counts is not None:
+        counts.update(loaded_counts)
 
 
 def members_line(names):
     """'People in this group: Ali, Mei', or '' when nobody has spoken."""
     return f"People in this group: {', '.join(names.values())}\n" if names else ""
+
+
+def parse_notes(text, max_lines=10, max_line=200):
+    """Turn a model answer into at most `max_lines` short note lines (bullets and numbers removed)."""
+    lines = (re.sub(r"^\s*(?:[-*\u2022]|\d+[.)])\s*", "", raw).strip() for raw in text.splitlines())
+    return [line[:max_line] for line in lines if line][:max_lines]
+
+
+def notes_line(lines):
+    """'Your notes about people:\n- ...\n', or '' when there are none."""
+    return "Your notes about people:\n" + "".join(f"- {line}\n" for line in lines) if lines else ""
 
 
 def reply_label(name, quoted, bots, max_quote=200):
@@ -447,6 +469,8 @@ class Relay:
         self.quiet_hours = s.get("quiet_hours", 3)
         self.active_hours = parse_active_hours(s.get("active_hours", "08:00-23:00"))
         self.openers_per_day = s.get("openers_per_day", 3)
+        self.memory_on = s.get("memory", True)
+        self.memory_every = s.get("memory_every", 50)
         self.polls_on = s.get("polls", True)
         self.polls_per_day = s.get("polls_per_day", 2)
         self.events_on = s.get("daily_events", True)
@@ -470,8 +494,10 @@ class Relay:
             self.complete = self.complete_claude
         self.history = History(s["history_size"])
         self.members = {}  # chat id -> {user id: first name} of humans who have spoken
+        self.notes = {}  # chat id -> {bot id: [note lines about the humans]}
+        self.counts = {}  # chat id -> human messages seen
         self.state_path = state_path
-        load_state(self.state_path, self.history, self.members)
+        load_state(self.state_path, self.history, self.members, self.notes, self.counts)
         self.budget = Budget(s["daily_call_cap"], s["user_msgs_per_min"])
         self.rng = random.Random()
         self.lock = threading.Lock()  # one human message handled at a time
@@ -542,6 +568,7 @@ class Relay:
             self.last_activity[chat_id] = self.now()
             self.members.setdefault(chat_id, {})[str(sender.get("id"))] = name
             record["line"] = self.history.add(chat_id, reply_label(name, quoted, self.bots), msg["text"])
+            self.counts[chat_id] = self.counts.get(chat_id, 0) + 1
             self.save()
             log.info("Chat %s | %s: %r", chat_id, name, msg["text"])
             direct = pick_responders(msg["text"], reply_to, self.bots, self.chance, self.rng, self.group_aliases)
@@ -549,6 +576,8 @@ class Relay:
             for bot in direct:
                 log.info("Reply decision: %s replies (%s)", bot.name, reply_reason(msg["text"], reply_to, bot, self.group_aliases))
             run_chain(direct, self.bots, lambda b: self.reply(b, chat_id), self.max_chain)
+            if self.memory_on and self.counts[chat_id] % self.memory_every == 0:
+                self.update_notes(chat_id)
             if not direct and self.reactions_on:
                 record["reaction"] = pick_reaction(self.bots, self.reaction_chance, self.rng)
                 self.try_react(record, chat_id)
@@ -645,6 +674,37 @@ class Relay:
             instructions = [opener_instruction(now)]  # only the first speaker opens; chained replies are normal
             run_chain([bot], self.bots, lambda b: self.reply(b, chat_id, instructions.pop() if instructions else None), self.max_chain)
 
+    # -- long-term memory ---------------------------------------------------
+
+    def update_notes(self, chat_id):
+        """One LLM call per character: rewrite its notes about the humans. Needs a free call for each."""
+        for bot in self.bots:
+            if self.budget.remaining() < 1:
+                return
+            self.budget.take_call()
+            old = self.notes.get(chat_id, {}).get(bot.id, [])
+            prompt = (
+                "Group chat so far (newest last):\n"
+                f"{self.history.render(chat_id)}\n\n"
+                f"{members_line(self.members.get(chat_id, {}))}"
+                f"{notes_line(old) or 'You have no notes about people yet.' + chr(10)}\n"
+                f"Update your notes about the human friends in this group, as {bot.name}. "
+                "Write at most 10 short lines, one fact per line, in your own voice. "
+                "Use only facts that people said in the chat; never guess. "
+                "Drop old or unimportant notes to stay within 10 lines. "
+                "Never note anything sensitive: health, home address, or money details. "
+                "Reply with the note lines only."
+            )
+            try:
+                lines = parse_notes(self.complete(bot.model, self.system_prompt(bot), prompt))
+            except Exception as e:
+                log.warning("%s notes error: %s", bot.name, type(e).__name__)
+                continue
+            if lines:
+                self.notes.setdefault(chat_id, {})[bot.id] = lines
+                log.info("Chat %s | %s updated its notes (%d lines)", chat_id, bot.name, len(lines))
+        self.save()
+
     def poll_allowed(self, bot, chat_id):
         """True (and counts it) if this bot may start a poll in this group today."""
         if not (self.polls_on and bot.polls) or self.poll_counts.get(chat_id) >= self.polls_per_day:
@@ -663,7 +723,7 @@ class Relay:
 
     def save(self):
         try:
-            save_state(self.state_path, self.history, self.members)
+            save_state(self.state_path, self.history, self.members, self.notes, self.counts)
         except OSError as e:
             log.warning("Cannot save state: %s", type(e).__name__)
 
@@ -683,6 +743,7 @@ class Relay:
             "Group chat so far (newest last):\n"
             f"{self.history.render(chat_id)}\n\n"
             f"{members_line(self.members.get(chat_id, {}))}"
+            f"{notes_line(self.notes.get(chat_id, {}).get(bot.id, []))}"
             f"{self.event_line(bot)}"
             f"Now: {format_now(self.clock(ZoneInfo(self.timezone)), self.timezone)}\n"
             f"Write {bot.name}'s next message. {instruction + ' ' if instruction else ''}Reply with the message text only."

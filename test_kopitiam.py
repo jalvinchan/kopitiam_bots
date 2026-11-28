@@ -9,11 +9,11 @@ import pytest
 import tempfile
 from pathlib import Path
 
-from kopitiam import load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, DailyCounter, opener_instruction, parse_active_hours, parse_poll, should_open, pick_event, pick_reaction, pick_responders, reply_reason, run_chain
+from kopitiam import load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, DailyCounter, notes_line, parse_notes, opener_instruction, parse_active_hours, parse_poll, should_open, pick_event, pick_reaction, pick_responders, reply_reason, run_chain
 
-K = SimpleNamespace(id="kaypoh", name="Kaypoh", username="kaypoh_bot", bot_id=1, aliases=("Kaypoh",), reaction_emojis=("👀",))
-A = SimpleNamespace(id="auntie", name="Auntie", username="auntie_bot", bot_id=2, aliases=("Auntie", "Aunty"), reaction_emojis=("👍",))
-L = SimpleNamespace(id="ahlian", name="Ah Lian", username="ahlian_bot", bot_id=3, aliases=("Ah Lian", "Ahlian"), reaction_emojis=("💅",))
+K = SimpleNamespace(id="kaypoh", name="Kaypoh", username="kaypoh_bot", bot_id=1, model="m", persona="p", aliases=("Kaypoh",), reaction_emojis=("👀",))
+A = SimpleNamespace(id="auntie", name="Auntie", username="auntie_bot", bot_id=2, model="m", persona="p", aliases=("Auntie", "Aunty"), reaction_emojis=("👍",))
+L = SimpleNamespace(id="ahlian", name="Ah Lian", username="ahlian_bot", bot_id=3, model="m", persona="p", aliases=("Ah Lian", "Ahlian"), reaction_emojis=("💅",))
 BOTS = [K, A, L]
 
 
@@ -518,7 +518,7 @@ def test_event_line_goes_in_the_request_not_the_system_prompt(monkeypatch):
     relay, _ = make_relay(monkeypatch, {})
     seen = []
     relay.complete = lambda model, system, prompt: seen.append((system, prompt)) or "hi"
-    bot = SimpleNamespace(name="Auntie", model="m", persona="persona", events=("kaya ran out",))
+    bot = SimpleNamespace(id="auntie", name="Auntie", model="m", persona="persona", events=("kaya ran out",))
     relay.generate(bot, -1)
     system, prompt = seen[0]
     assert "Today for you: kaya ran out\nNow:" in prompt
@@ -661,5 +661,69 @@ def test_instruction_reaches_the_prompt(monkeypatch):
     relay, _ = make_relay(monkeypatch, {})
     seen = []
     relay.complete = lambda model, system, prompt: seen.append(prompt) or "hi"
-    relay.generate(SimpleNamespace(name="Auntie", model="m", persona="p"), -1, "The chat has been quiet; start a conversation.")
+    relay.generate(SimpleNamespace(id="auntie", name="Auntie", model="m", persona="p"), -1, "The chat has been quiet; start a conversation.")
     assert "next message. The chat has been quiet; start a conversation. Reply with" in seen[0]
+
+
+# --- long-term memory ---
+
+
+def test_parse_notes_cleans_bullets_and_caps_lines():
+    raw = "- Ali likes kopi\n* Mei has a dog\n3. Bob hates Mondays\n\n" + "\n".join(f"line {i}" for i in range(20))
+    got = parse_notes(raw)
+    assert got[:3] == ["Ali likes kopi", "Mei has a dog", "Bob hates Mondays"]
+    assert len(got) == 10
+    assert len(parse_notes("x" * 500)[0]) == 200
+    assert parse_notes("  \n ") == []
+
+
+def test_notes_line():
+    assert notes_line([]) == ""
+    assert notes_line(["a", "b"]) == "Your notes about people:\n- a\n- b\n"
+
+
+def test_notes_and_counts_round_trip(tmp_path):
+    path = tmp_path / "state.json"
+    notes, counts = {-1: {"auntie": ["Ali likes kopi"]}}, {-1: 49}
+    save_state(path, History(), {}, notes, counts)
+    notes2, counts2 = {}, {}
+    load_state(path, History(), {}, notes2, counts2)
+    assert notes2 == notes and counts2 == counts
+    path.write_text('{"history": {}, "members": {}}')  # state from before notes existed
+    notes3, counts3 = {}, {}
+    load_state(path, History(), {}, notes3, counts3)
+    assert notes3 == {} and counts3 == {}
+
+
+def human_update(i):
+    return {"message": {"message_id": i, "date": i, "text": f"msg {i}", "chat": {"id": -1, "type": "group"},
+                        "from": {"id": 7, "is_bot": False, "first_name": "Ali"}}}
+
+
+def test_notes_update_every_n_human_messages_and_reach_the_request(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None}, memory=True, memory_every=3)
+    prompts = []
+    relay.complete = lambda model, system, prompt: prompts.append(prompt) or "- Ali likes kopi\n- Ali has a cat"
+    for i in range(1, 3):
+        relay.handle_update(human_update(i))
+    assert prompts == []
+    relay.handle_update(human_update(3))
+    assert len(prompts) == 3  # one call per character
+    assert relay.budget.calls == 3  # counted in the daily cap
+    assert "sensitive" in prompts[0] and "health" in prompts[0]
+    assert relay.notes[-1]["auntie"] == ["Ali likes kopi", "Ali has a cat"]
+    prompts.clear()
+    relay.generate(A, -1)
+    assert "Your notes about people:\n- Ali likes kopi\n- Ali has a cat\nNow:" in prompts[0]
+    assert relay.counts[-1] == 3
+
+
+def test_notes_update_skipped_when_off_or_cap_short(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None}, memory=False, memory_every=1)
+    relay.complete = lambda *a: "- x"
+    relay.handle_update(human_update(1))
+    assert relay.notes == {}
+    relay.memory_on = True
+    relay.budget.calls = relay.budget.daily_cap - 1  # only one call left
+    relay.handle_update(human_update(2))
+    assert list(relay.notes[-1]) == ["kaypoh"] and relay.budget.remaining() == 0

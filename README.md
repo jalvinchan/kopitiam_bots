@@ -114,6 +114,10 @@ Each one has a switch in `config.toml` under `[settings]`. Their LLM calls count
 
 `openers = true`, `quiet_hours = 3`, `active_hours = "08:00-23:00"` (local time), `openers_per_day = 3` (per group). A timer checks every minute. When a group has been quiet for `quiet_hours` and local time is inside `active_hours`, one random character posts an opener that fits the time of day (morning, lunch, Friday night...). Bot-to-bot chains work as usual. The daily counts reset on restart.
 
+### Long-term memory of friends
+
+`memory = true`, `memory_every = 50`. Every `memory_every` human messages in a group, each character makes one LLM call to rewrite its notes about the humans (at most 10 short lines, in its own voice, facts from the chat only; the prompt forbids health, address and money details). Notes are saved in `state.json` and shown to that character as "Your notes about people" near the end of its request. Delete `state.json` (or the `notes` part) to wipe them.
+
 ## Tests
 
 ```
