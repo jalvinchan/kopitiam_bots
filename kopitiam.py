@@ -7,6 +7,7 @@ deliver bot messages to other bots.
 """
 
 import logging
+import logging.handlers
 import os
 import random
 import re
@@ -62,6 +63,17 @@ def pick_responders(text, reply_to_bot_id, bots, chance, rng):
     return [b for b in bots if rng.random() < chance]
 
 
+def reply_reason(text, reply_to_bot_id, bot):
+    """Why a bot answers a human message: mention, name, reply-to or jump-in."""
+    if mentions(text, bot.username):
+        return "mention"
+    if is_named(text, bot):
+        return "name"
+    if reply_to_bot_id is not None and bot.bot_id == reply_to_bot_id:
+        return "reply-to"
+    return "jump-in"
+
+
 def chain_targets(reply_text, speaker, bots, slots_left):
     """Other bots named or tagged in a bot reply, limited to the chain slots left."""
     if slots_left <= 0:
@@ -82,6 +94,7 @@ def run_chain(direct, bots, respond, max_chain):
         bot, is_chained = pending.pop(0)
         if is_chained:
             chained += 1
+            log.info("Reply decision: %s replies (chain)", bot.name)
         reply = respond(bot)
         if reply is None:
             continue
@@ -314,8 +327,11 @@ class Relay:
                 return
             name = sender.get("first_name") or sender.get("username") or "Someone"
             self.history.add(chat_id, name, msg["text"])
+            log.info("Chat %s | %s: %r", chat_id, name, msg["text"])
             reply_to = (msg.get("reply_to_message") or {}).get("from", {}).get("id")
             direct = pick_responders(msg["text"], reply_to, self.bots, self.chance, self.rng)
+            for bot in direct:
+                log.info("Reply decision: %s replies (%s)", bot.name, reply_reason(msg["text"], reply_to, bot))
             run_chain(direct, self.bots, lambda b: self.reply(b, chat_id), self.max_chain)
 
     # -- one reply ---------------------------------------------------------
@@ -378,6 +394,7 @@ class Relay:
         return "".join(b.text for b in resp.content if b.type == "text")
 
     def send(self, bot, chat_id, text):
+        log.info("Chat %s | %s: %r", chat_id, bot.name, text)
         try:
             self.api[bot.id].call("sendMessage", chat_id=chat_id, text=text)
         except Exception as e:
@@ -385,7 +402,10 @@ class Relay:
 
 
 def main():
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    file_handler = logging.handlers.RotatingFileHandler(
+        HERE / "kopitiam.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8"
+    )  # holds friends' messages: keep it private
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", handlers=[logging.StreamHandler(), file_handler])
     logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx logs URLs, which contain tokens
 
     load_env(HERE / ".env")

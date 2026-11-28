@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from kopitiam import Budget, History, chain_targets, clean_reply, is_named, mentions, pick_provider, pick_responders, run_chain
+from kopitiam import Budget, History, chain_targets, clean_reply, is_named, mentions, pick_provider, pick_responders, reply_reason, run_chain
 
 K = SimpleNamespace(name="Kaypoh", username="kaypoh_bot", bot_id=1, aliases=("Kaypoh",))
 A = SimpleNamespace(name="Auntie", username="auntie_bot", bot_id=2, aliases=("Auntie", "Aunty"))
@@ -231,3 +231,10 @@ def test_provider_claude_model_can_be_overridden():
 def test_unknown_provider_is_rejected():
     with pytest.raises(ValueError):
         pick_provider({"provider": "openai", "default_model": "x"})
+
+
+def test_reply_reason():
+    assert reply_reason("hi @kaypoh_bot", None, K) == "mention"
+    assert reply_reason("hi Auntie", None, A) == "name"
+    assert reply_reason("hello", 3, L) == "reply-to"
+    assert reply_reason("hello", None, K) == "jump-in"

@@ -84,6 +84,10 @@ One reply sends about 2,500 input tokens (persona ~1,000 plus up to 30 history l
 
 DeepSeek also discounts cached input, so real cost is usually lower.
 
+## Log
+
+The relay writes `kopitiam.log` in the project folder (and to the console). It rotates at about 1 MB and keeps 3 files. It records each chat line (chat id, speaker, text) and why each character replied. It holds your friends' messages, so keep it private. It is gitignored. Tokens and API keys are never logged.
+
 ## Tests
 
 ```
