@@ -37,14 +37,25 @@ def mentions(text, username):
     return re.search(rf"@{re.escape(username)}\b", text, re.IGNORECASE) is not None
 
 
+def is_named(text, bot):
+    """True if text tags the bot (@username) or names it in plain text (any alias, whole word)."""
+    if mentions(text, bot.username):
+        return True
+    for alias in bot.aliases:
+        pattern = r"\s+".join(re.escape(part) for part in alias.split())
+        if re.search(rf"(?<!\w){pattern}(?!\w)", text, re.IGNORECASE):
+            return True
+    return False
+
+
 def pick_responders(text, reply_to_bot_id, bots, chance, rng):
     """Bots that answer a human message.
 
-    Mentioned bots and the bot being replied to answer. If nobody is addressed,
+    Named or tagged bots and the bot being replied to answer. If nobody is addressed,
     each bot jumps in on its own with probability `chance`.
     """
     addressed = [
-        b for b in bots if mentions(text, b.username) or (reply_to_bot_id is not None and b.bot_id == reply_to_bot_id)
+        b for b in bots if is_named(text, b) or (reply_to_bot_id is not None and b.bot_id == reply_to_bot_id)
     ]
     if addressed:
         return addressed
@@ -52,10 +63,10 @@ def pick_responders(text, reply_to_bot_id, bots, chance, rng):
 
 
 def chain_targets(reply_text, speaker, bots, slots_left):
-    """Other bots mentioned in a bot reply, limited to the chain slots left."""
+    """Other bots named or tagged in a bot reply, limited to the chain slots left."""
     if slots_left <= 0:
         return []
-    found = [b for b in bots if b is not speaker and mentions(reply_text, b.username)]
+    found = [b for b in bots if b is not speaker and is_named(reply_text, b)]
     return found[:slots_left]
 
 
@@ -160,6 +171,7 @@ class Bot:
     closed_line: str
     persona: str
     token: str
+    aliases: tuple = ()
     username: str = ""
     bot_id: int = 0
 
@@ -209,6 +221,7 @@ def load_bots(config):
                 closed_line=c["closed_line"],
                 persona=shared + "\n\n" + persona,
                 token=token,
+                aliases=tuple(c.get("aliases", [c["name"]])),
             )
         )
     return bots

@@ -14,18 +14,23 @@ user_msgs_per_min = 10   # per user; extra messages are ignored
 # One block per character. "id" names the files: personas/<id>.md and
 # TELEGRAM_TOKEN_<ID> in .env. To swap a character, change the block and the persona file.
 # Optional per-character "model" (e.g. "deepseek-v4-pro").
+# "aliases": plain-text names that also make the character reply (case-insensitive,
+# whole word, so "ah lian" matches but "lianxi" does not). @username always works too.
 
 [[characters]]
 id = "kaypoh"
 name = "Kaypoh"
+aliases = ["Kaypoh"]
 closed_line = "Aiyo, I also need rest lah! Kaypoh closing shop for today, tomorrow I come back and ask you all everything ah."
 
 [[characters]]
 id = "auntie"
 name = "Auntie"
+aliases = ["Auntie", "Aunty"]
 closed_line = "Okay lah, stall closed already. Go home, go eat proper dinner, don't just drink coffee only. Tomorrow come again."
 
 [[characters]]
 id = "ahlian"
 name = "Ah Lian"
+aliases = ["Ah Lian", "Ahlian"]
 closed_line = "We're closed for today, babes. Even I need my beauty sleep. Tomorrow, don't be late."

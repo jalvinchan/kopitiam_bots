@@ -4,11 +4,11 @@ import random
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
-from kopitiam import Budget, History, chain_targets, clean_reply, mentions, pick_responders, run_chain
+from kopitiam import Budget, History, chain_targets, clean_reply, is_named, mentions, pick_responders, run_chain
 
-K = SimpleNamespace(name="Kaypoh", username="kaypoh_bot", bot_id=1)
-A = SimpleNamespace(name="Auntie", username="auntie_bot", bot_id=2)
-L = SimpleNamespace(name="Ah Lian", username="ahlian_bot", bot_id=3)
+K = SimpleNamespace(name="Kaypoh", username="kaypoh_bot", bot_id=1, aliases=("Kaypoh",))
+A = SimpleNamespace(name="Auntie", username="auntie_bot", bot_id=2, aliases=("Auntie", "Aunty"))
+L = SimpleNamespace(name="Ah Lian", username="ahlian_bot", bot_id=3, aliases=("Ah Lian", "Ahlian"))
 BOTS = [K, A, L]
 
 
@@ -52,6 +52,48 @@ def test_jump_in_chance():
     assert pick_responders("hello all", None, BOTS, 0.1, FixedRng(0.05)) == BOTS
     assert pick_responders("hello all", None, BOTS, 0.1, FixedRng(0.5)) == []
     assert pick_responders("hello all", None, BOTS, 0.0, random.Random(1)) == []
+
+
+def test_plain_name_is_case_insensitive_whole_word():
+    assert is_named("hey AUNTIE what to eat", A)
+    assert is_named("auntie, ah", A)
+    assert is_named("Aunty!", A)
+    assert is_named("kaypoh", K)
+    assert not is_named("auntieee", A)
+    assert not is_named("unkaypoh", K)
+    assert not is_named("pre-auntie2", A)
+
+
+def test_multi_word_alias_allows_any_spacing_and_case():
+    assert is_named("oi ah lian", L)
+    assert is_named("oi AH   LIAN come", L)
+    assert is_named("ahlian where", L)
+    assert not is_named("ah lianxi", L)
+    assert not is_named("lian", L)  # only listed aliases count
+
+
+def test_username_still_works_without_aliases():
+    nameless = SimpleNamespace(name="X", username="x_bot", bot_id=9, aliases=())
+    assert is_named("@x_bot hi", nameless)
+    assert not is_named("x hi", nameless)
+
+
+def test_plain_name_triggers_reply_and_several_names_all_answer():
+    assert names(pick_responders("Auntie, what to eat?", None, BOTS, 0.0, FixedRng(0.0))) == ["Auntie"]
+    assert names(pick_responders("kaypoh and ah lian come", None, BOTS, 0.0, FixedRng(0.0))) == ["Kaypoh", "Ah Lian"]
+
+
+def test_plain_name_in_bot_reply_chains_but_respects_cap():
+    assert names(chain_targets("Auntie say wrong lah, ask ah lian", K, BOTS, 5)) == ["Auntie", "Ah Lian"]
+    assert names(chain_targets("kaypoh sia", K, BOTS, 5)) == []  # a bot naming itself does not chain
+    spoke = []
+
+    def respond(bot):
+        spoke.append(bot.name)
+        return {"Kaypoh": "auntie leh", "Auntie": "ah lian eh", "Ah Lian": "kaypoh hello"}[bot.name]
+
+    run_chain([K], BOTS, respond, max_chain=2)
+    assert spoke == ["Kaypoh", "Auntie", "Ah Lian"]
 
 
 # --- chain cap ---
