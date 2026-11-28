@@ -104,6 +104,13 @@ def pick_reaction(bots, chance, rng):
     return bot, rng.choice(bot.reaction_emojis)
 
 
+def pick_event(events, day, name):
+    """One event for this character on this local day (same all day), or ''."""
+    if not events:
+        return ""
+    return random.Random(f"{day.isoformat()}-{name}").choice(list(events))
+
+
 def message_key(msg):
     """Identity of a human message that is the same for every bot's poller.
 
@@ -301,6 +308,7 @@ class Bot:
     username: str = ""
     bot_id: int = 0
     reaction_emojis: tuple = ()
+    events: tuple = ()
 
 
 class TelegramError(Exception):
@@ -335,6 +343,8 @@ def load_bots(config, default_model):
     shared = (HERE / "personas" / "_shared.md").read_text()
     bots = []
     for c in config["characters"]:
+        events_file = HERE / "events" / f"{c['id']}.txt"
+        events = tuple(l.strip() for l in events_file.read_text(encoding="utf-8").splitlines() if l.strip()) if events_file.exists() else ()
         token_var = f"TELEGRAM_TOKEN_{c['id'].upper()}"
         token = os.environ.get(token_var)
         if not token:
@@ -350,6 +360,7 @@ def load_bots(config, default_model):
                 token=token,
                 aliases=tuple(c.get("aliases", [c["name"]])),
                 reaction_emojis=tuple(c.get("reaction_emojis", [])),
+                events=events,
             )
         )
     return bots
@@ -362,6 +373,7 @@ class Relay:
         self.chance = s["jump_in_chance"]
         self.max_chain = s["max_chain"]
         self.group_aliases = tuple(s.get("group_aliases", []))
+        self.events_on = s.get("daily_events", True)
         self.reactions_on = s.get("reactions", True)
         self.reaction_chance = s.get("reaction_chance", 0.15)
         self.max_tokens = s["max_tokens"]
@@ -523,11 +535,19 @@ class Relay:
         others = ", ".join(f"{b.name} (tag with @{b.username})" for b in self.bots if b is not bot)
         return f"{bot.persona}\n\nYou are {bot.name}. The other characters in this group: {others}. Everyone else is a human friend."
 
+    def event_line(self, bot):
+        """'Today for you: <event>\n' for this character, or '' (switched off or no events)."""
+        if not self.events_on:
+            return ""
+        event = pick_event(getattr(bot, "events", ()), self.clock(ZoneInfo(self.timezone)).date(), bot.name)
+        return f"Today for you: {event}\n" if event else ""
+
     def generate(self, bot, chat_id):
         prompt = (
             "Group chat so far (newest last):\n"
             f"{self.history.render(chat_id)}\n\n"
             f"{members_line(self.members.get(chat_id, {}))}"
+            f"{self.event_line(bot)}"
             f"Now: {format_now(self.clock(ZoneInfo(self.timezone)), self.timezone)}\n"
             f"Write {bot.name}'s next message. Reply with the message text only."
         )

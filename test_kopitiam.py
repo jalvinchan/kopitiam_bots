@@ -9,7 +9,7 @@ import pytest
 import tempfile
 from pathlib import Path
 
-from kopitiam import load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, pick_reaction, pick_responders, reply_reason, run_chain
+from kopitiam import load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, pick_event, pick_reaction, pick_responders, reply_reason, run_chain
 
 K = SimpleNamespace(id="kaypoh", name="Kaypoh", username="kaypoh_bot", bot_id=1, aliases=("Kaypoh",), reaction_emojis=("👀",))
 A = SimpleNamespace(id="auntie", name="Auntie", username="auntie_bot", bot_id=2, aliases=("Auntie", "Aunty"), reaction_emojis=("👍",))
@@ -497,3 +497,38 @@ def test_no_reaction_when_switched_off_or_a_bot_replies(monkeypatch):
         relay.handle_update({"message": {"message_id": 1, "date": 5, "text": text, "chat": {"id": -1, "type": "group"},
                                          "from": {"id": 7, "is_bot": False, "first_name": "Ali"}}}, K)
         assert calls == []
+
+
+# --- daily events ---
+
+
+def test_pick_event_is_stable_per_day_and_name():
+    from datetime import date
+
+    events = [f"event {i}" for i in range(20)]
+    day = date(2026, 11, 28)
+    assert pick_event(events, day, "Auntie") == pick_event(events, day, "Auntie")
+    assert pick_event(events, day, "Auntie") in events
+    picks = {pick_event(events, date(2026, 11, d), "Auntie") for d in range(1, 29)}
+    assert len(picks) > 1  # changes between days
+    assert pick_event([], day, "Auntie") == ""
+
+
+def test_event_line_goes_in_the_request_not_the_system_prompt(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {})
+    seen = []
+    relay.complete = lambda model, system, prompt: seen.append((system, prompt)) or "hi"
+    bot = SimpleNamespace(name="Auntie", model="m", persona="persona", events=("kaya ran out",))
+    relay.generate(bot, -1)
+    system, prompt = seen[0]
+    assert "Today for you: kaya ran out\nNow:" in prompt
+    assert "kaya" not in system
+    relay.events_on = False
+    relay.generate(bot, -1)
+    assert "Today for you" not in seen[1][1]
+
+
+def test_event_files_have_about_twenty_lines():
+    for name in ("kaypoh", "auntie", "ahlian"):
+        lines = [l for l in (Path(__file__).parent / "events" / f"{name}.txt").read_text().splitlines() if l.strip()]
+        assert 15 <= len(lines) <= 25

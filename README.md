@@ -102,6 +102,10 @@ Each one has a switch in `config.toml` under `[settings]`. Their LLM calls count
 
 `reactions = true`, `reaction_chance = 0.15`. On a human message nobody answers, one random character may react with an emoji from its own `reaction_emojis` list (per character in `config.toml`; use only emojis Telegram allows for bots). No LLM call. The reaction goes through that character's own copy of the message.
 
+### Daily events
+
+`daily_events = true`. `events/<id>.txt` holds one short event per line. Each local day every character gets one (picked from the date and the name, so it stays the same all day) as "Today for you: ..." near the end of its request. Edit the files to change the events.
+
 ## Tests
 
 ```

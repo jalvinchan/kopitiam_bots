@@ -18,6 +18,7 @@ user_msgs_per_min = 10   # per user; extra messages are ignored
 # Fun features. Each has an on/off switch; all their LLM calls count toward daily_call_cap.
 reactions = true         # a character may react with an emoji to a message nobody answers
 reaction_chance = 0.15   # chance per such message
+daily_events = true      # each character gets one line from events/<id>.txt per day ("Today for you: ...")
 
 # One block per character. "id" names the files: personas/<id>.md and
 # TELEGRAM_TOKEN_<ID> in .env. To swap a character, change the block and the persona file.
