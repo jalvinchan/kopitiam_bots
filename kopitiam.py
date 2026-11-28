@@ -143,7 +143,9 @@ class History:
 
     def add(self, chat_id, speaker, text):
         lines = self.chats.setdefault(chat_id, deque(maxlen=self.size))
-        lines.append((speaker, text[: self.max_line]))
+        line = [speaker, text[: self.max_line]]
+        lines.append(line)
+        return line  # callers may change the speaker label later
 
     def render(self, chat_id):
         return "\n".join(f"{who}: {text}" for who, text in self.chats.get(chat_id, ()))
@@ -328,7 +330,7 @@ class Relay:
         self.budget = Budget(s["daily_call_cap"], s["user_msgs_per_min"])
         self.rng = random.Random()
         self.lock = threading.Lock()  # one human message handled at a time
-        self.seen = set()
+        self.seen = {}  # message key -> what the first copy decided
         self.seen_order = deque(maxlen=1000)
         self.warned = set()
         self.api = {}
@@ -366,25 +368,43 @@ class Relay:
             return
         with self.lock:
             key = message_key(msg)
-            if key in self.seen:  # every bot receives the same message
+            quoted = msg.get("reply_to_message") or {}
+            reply_to = quoted.get("from", {}).get("id")
+            log.info("Update copy | chat %s | from %s | reply_to %s", chat_id, sender.get("id"), reply_to)
+            if key in self.seen:  # every bot receives the same message, maybe with less reply info
+                self.handle_late_copy(self.seen[key], quoted, reply_to, chat_id)
                 return
             if len(self.seen_order) == self.seen_order.maxlen:
-                self.seen.discard(self.seen_order[0])
-            self.seen.add(key)
+                self.seen.pop(self.seen_order[0], None)
+            record = {"line": None, "reply_to": reply_to, "direct": set()}
+            self.seen[key] = record
             self.seen_order.append(key)
 
             if not self.budget.allow_user(sender.get("id")):
                 log.info("Rate limit hit for user %s", sender.get("id"))
                 return
             name = sender.get("first_name") or sender.get("username") or "Someone"
-            quoted = msg.get("reply_to_message") or {}
-            self.history.add(chat_id, reply_label(name, quoted, self.bots), msg["text"])
+            record["name"] = name
+            record["line"] = self.history.add(chat_id, reply_label(name, quoted, self.bots), msg["text"])
             log.info("Chat %s | %s: %r", chat_id, name, msg["text"])
-            reply_to = quoted.get("from", {}).get("id")
             direct = pick_responders(msg["text"], reply_to, self.bots, self.chance, self.rng, self.group_aliases)
+            record["direct"] = {b.name for b in direct}
             for bot in direct:
                 log.info("Reply decision: %s replies (%s)", bot.name, reply_reason(msg["text"], reply_to, bot, self.group_aliases))
             run_chain(direct, self.bots, lambda b: self.reply(b, chat_id), self.max_chain)
+
+    def handle_late_copy(self, record, quoted, reply_to, chat_id):
+        """A later poller's copy of a handled message may carry the reply info the first copy lacked."""
+        if record["line"] is None or reply_to is None or record["reply_to"] is not None:
+            return
+        record["reply_to"] = reply_to
+        record["line"][0] = reply_label(record["name"], quoted, self.bots)
+        bot = next((b for b in self.bots if b.bot_id == reply_to), None)
+        if bot is None or bot.name in record["direct"]:
+            return
+        record["direct"].add(bot.name)
+        log.info("Reply decision: %s replies (late copy shows reply to it)", bot.name)
+        run_chain([bot], self.bots, lambda b: self.reply(b, chat_id), self.max_chain)
 
     # -- one reply ---------------------------------------------------------
 

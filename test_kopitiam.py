@@ -367,3 +367,25 @@ def test_reply_quote_is_trimmed_and_flattened():
 
 def test_plain_message_has_no_reply_label():
     assert reply_label("Ali", {}, BOTS) == "Ali"
+
+
+def test_late_copy_with_reply_info_makes_that_bot_answer_once(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
+    plain = reply_update({})
+    del plain["message"]["reply_to_message"]  # Kaypoh's poller: no reply info
+    relay.handle_update(plain)
+    assert sent == []
+    relay.handle_update(reply_update({"text": "see you at 2am", "from": {"id": 2, "is_bot": True}}))  # Auntie's poller
+    relay.handle_update(reply_update({"text": "see you at 2am", "from": {"id": 2, "is_bot": True}}))
+    assert sent == ["Auntie"]
+    assert relay.history.render(-1) == 'Ali (replying to Auntie: "see you at 2am"): lol true'
+
+
+def test_late_copy_does_not_double_reply_when_first_copy_had_it(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
+    with_reply = reply_update({"text": "x", "from": {"id": 2, "is_bot": True}})
+    plain = reply_update({})
+    del plain["message"]["reply_to_message"]
+    relay.handle_update(with_reply)
+    relay.handle_update(plain)
+    assert sent == ["Auntie"]
