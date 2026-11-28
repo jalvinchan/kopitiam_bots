@@ -90,10 +90,14 @@ DeepSeek also discounts cached input, so real cost is usually lower.
 
 The relay writes `kopitiam.log` in the project folder (and to the console). It rotates at about 1 MB and keeps 3 files. It records each chat line (chat id, speaker, text) and why each character replied. It holds your friends' messages, so keep it private. It is gitignored. Tokens and API keys are never logged.
 
+## State
+
+The relay saves each group's recent history and the first names of people who have spoken to `state.json` in the project folder, and reloads it at start-up. A missing or broken file means an empty start (a warning goes to the log). It holds your friends' messages, so keep it private. It is gitignored. Delete it to reset.
+
 ## Tests
 
 ```
 .venv/bin/pip install pytest && .venv/bin/python -m pytest
 ```
 
-They cover only the pure logic (who replies, chain cap, budget and rate limit, history, provider choice). No network.
+They cover only the pure logic (who replies, chain cap, budget and rate limit, history, members, saved state, provider choice). No network.

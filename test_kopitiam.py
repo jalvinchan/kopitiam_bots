@@ -6,7 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from kopitiam import Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, pick_responders, reply_reason, run_chain
+import tempfile
+from pathlib import Path
+
+from kopitiam import load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, pick_responders, reply_reason, run_chain
 
 K = SimpleNamespace(name="Kaypoh", username="kaypoh_bot", bot_id=1, aliases=("Kaypoh",))
 A = SimpleNamespace(name="Auntie", username="auntie_bot", bot_id=2, aliases=("Auntie", "Aunty"))
@@ -251,7 +254,8 @@ def make_relay(monkeypatch, replies):
         allowed_chat_ids=[-1], jump_in_chance=0.0, max_chain=2, max_tokens=10,
         history_size=30, daily_call_cap=100, user_msgs_per_min=100,
     )
-    relay = Relay({"settings": settings}, BOTS, "deepseek", "key")
+    state_path = Path(tempfile.mkdtemp()) / "state.json"  # never touch the real state.json
+    relay = Relay({"settings": settings}, BOTS, "deepseek", "key", state_path)
     sent = []
 
     def fake_reply(bot, chat_id):
@@ -389,3 +393,49 @@ def test_late_copy_does_not_double_reply_when_first_copy_had_it(monkeypatch):
     relay.handle_update(with_reply)
     relay.handle_update(plain)
     assert sent == ["Auntie"]
+
+
+# --- members and saved state ---
+
+
+def test_members_line():
+    assert members_line({}) == ""
+    assert members_line({"1": "Ali", "2": "Mei"}) == "People in this group: Ali, Mei\n"
+
+
+def test_rename_updates_member_and_prompt_lists_members(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {b.name: "ok" for b in BOTS})
+    seen = []
+    relay.complete = lambda model, system, prompt: seen.append((system, prompt)) or "hi"
+    relay.members[-1] = {"7": "Ali"}
+    relay.members[-1]["7"] = "Jacob"  # same user id, new name
+    relay.members[-1]["8"] = "Mei"
+    bot = SimpleNamespace(name="Auntie", model="m", persona="persona")
+    relay.generate(bot, -1)
+    system, prompt = seen[0]
+    assert "People in this group: Jacob, Mei\nNow:" in prompt
+    assert "Jacob" not in system and "Ali" not in prompt
+
+
+def test_state_round_trip(tmp_path):
+    path = tmp_path / "state.json"
+    h, members = History(size=2), {-1: {"7": "Ali"}}
+    for i in range(3):
+        h.add(-1, "Ali", f"line {i}")
+    save_state(path, h, members)
+    h2, members2 = History(size=2), {}
+    load_state(path, h2, members2)
+    assert h2.render(-1) == "Ali: line 1\nAli: line 2"
+    assert members2 == members
+    assert not (tmp_path / "state.json.tmp").exists()
+
+
+def test_missing_or_broken_state_starts_empty(tmp_path):
+    for content in (None, "{not json", '{"history": 5, "members": {}}', '{"history": {}}'):
+        path = tmp_path / "state.json"
+        path.unlink(missing_ok=True)
+        if content is not None:
+            path.write_text(content)
+        h, members = History(), {}
+        load_state(path, h, members)
+        assert h.chats == {} and members == {}

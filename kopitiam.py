@@ -6,6 +6,7 @@ Each bot long-polls Telegram on its own token. Replies are one plain LLM call
 deliver bot messages to other bots.
 """
 
+import json
 import logging
 import logging.handlers
 import os
@@ -149,6 +150,44 @@ class History:
 
     def render(self, chat_id):
         return "\n".join(f"{who}: {text}" for who, text in self.chats.get(chat_id, ()))
+
+
+def save_state(path, history, members):
+    """Write history and members to `path` via a temp file, so a crash cannot leave a half-written file."""
+    state = {
+        "history": {str(chat): list(lines) for chat, lines in history.chats.items()},
+        "members": {str(chat): names for chat, names in members.items()},
+    }
+    tmp = Path(f"{path}.tmp")
+    tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def load_state(path, history, members):
+    """Fill `history` and `members` from `path`. A missing or broken file leaves them empty."""
+    try:
+        state = json.loads(Path(path).read_text(encoding="utf-8"))
+        loaded_history = {
+            int(chat): deque(([who, text] for who, text in lines), maxlen=history.size)
+            for chat, lines in state["history"].items()
+        }
+        loaded_members = {
+            int(chat): {str(uid): str(name) for uid, name in names.items()}
+            for chat, names in state["members"].items()
+        }
+    except FileNotFoundError:
+        log.warning("No %s yet: starting with empty history", Path(path).name)
+        return
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        log.warning("Cannot read %s (%s): starting with empty history", Path(path).name, type(e).__name__)
+        return
+    history.chats.update(loaded_history)
+    members.update(loaded_members)
+
+
+def members_line(names):
+    """'People in this group: Ali, Mei', or '' when nobody has spoken."""
+    return f"People in this group: {', '.join(names.values())}\n" if names else ""
 
 
 def reply_label(name, quoted, bots, max_quote=200):
@@ -304,7 +343,7 @@ def load_bots(config, default_model):
 
 
 class Relay:
-    def __init__(self, config, bots, provider, api_key):
+    def __init__(self, config, bots, provider, api_key, state_path=HERE / "state.json"):
         s = config["settings"]
         self.allowed = set(s["allowed_chat_ids"])
         self.chance = s["jump_in_chance"]
@@ -327,6 +366,9 @@ class Relay:
             self.llm = anthropic.Anthropic(api_key=api_key, timeout=60)
             self.complete = self.complete_claude
         self.history = History(s["history_size"])
+        self.members = {}  # chat id -> {user id: first name} of humans who have spoken
+        self.state_path = state_path
+        load_state(self.state_path, self.history, self.members)
         self.budget = Budget(s["daily_call_cap"], s["user_msgs_per_min"])
         self.rng = random.Random()
         self.lock = threading.Lock()  # one human message handled at a time
@@ -385,7 +427,9 @@ class Relay:
                 return
             name = sender.get("first_name") or sender.get("username") or "Someone"
             record["name"] = name
+            self.members.setdefault(chat_id, {})[str(sender.get("id"))] = name
             record["line"] = self.history.add(chat_id, reply_label(name, quoted, self.bots), msg["text"])
+            self.save()
             log.info("Chat %s | %s: %r", chat_id, name, msg["text"])
             direct = pick_responders(msg["text"], reply_to, self.bots, self.chance, self.rng, self.group_aliases)
             record["direct"] = {b.name for b in direct}
@@ -399,6 +443,7 @@ class Relay:
             return
         record["reply_to"] = reply_to
         record["line"][0] = reply_label(record["name"], quoted, self.bots)
+        self.save()
         bot = next((b for b in self.bots if b.bot_id == reply_to), None)
         if bot is None or bot.name in record["direct"]:
             return
@@ -424,7 +469,14 @@ class Relay:
             return None
         self.send(bot, chat_id, text)
         self.history.add(chat_id, bot.name, text)
+        self.save()
         return text
+
+    def save(self):
+        try:
+            save_state(self.state_path, self.history, self.members)
+        except OSError as e:
+            log.warning("Cannot save state: %s", type(e).__name__)
 
     def system_prompt(self, bot):
         others = ", ".join(f"{b.name} (tag with @{b.username})" for b in self.bots if b is not bot)
@@ -434,6 +486,7 @@ class Relay:
         prompt = (
             "Group chat so far (newest last):\n"
             f"{self.history.render(chat_id)}\n\n"
+            f"{members_line(self.members.get(chat_id, {}))}"
             f"Now: {format_now(self.clock(ZoneInfo(self.timezone)), self.timezone)}\n"
             f"Write {bot.name}'s next message. Reply with the message text only."
         )
