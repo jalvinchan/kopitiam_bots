@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")"
 mkdir -p logs data
 
-pkill -f "python -m kopitiam" 2>/dev/null || true
+pkill -f "[Pp]ython -m kopitiam" 2>/dev/null || true
 sleep 2
 
 # stderr also gets every log line, so start it fresh on each restart to keep it small.
