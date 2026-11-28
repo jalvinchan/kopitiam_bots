@@ -300,3 +300,34 @@ def test_two_different_messages_are_both_handled(monkeypatch):
     relay.handle_update(first)
     relay.handle_update(second)
     assert len(sent) == 4
+
+
+# --- group ping ---
+
+GROUP = ("all", "yall")
+
+
+def test_group_word_pings_everyone_and_reason_is_all():
+    got = pick_responders("Hi all !", None, [K, A, L], 0.0, FixedRng(0.99), GROUP)
+    assert names(got) == names([K, A, L])
+    assert reply_reason("Hi all !", None, K, GROUP) == "all"
+    assert names(pick_responders("all good", None, [K, A, L], 0.0, FixedRng(0.99), GROUP)) == names([K, A, L])
+
+
+def test_group_word_variants_and_whole_word_only():
+    for text in ("hey YALL", "hey y'all", "hey y\u2019all", "ALL of you"):
+        assert len(pick_responders(text, None, [K, A, L], 0.0, FixedRng(0.99), GROUP)) == 3
+    for text in ("small talk", "ball", "yallah"):
+        assert pick_responders(text, None, [K, A, L], 0.0, FixedRng(0.99), GROUP) == []
+
+
+def test_group_word_in_bot_line_pings_nobody(monkeypatch):
+    # Bot line has "all" but names nobody: chain_targets must find nobody.
+    assert chain_targets("hello all of you", K, [K, A, L], 2) == []
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": "hi all!", "Auntie": "hi all!", "Ah Lian": "hi all!"})
+    relay.group_aliases = GROUP
+    relay.handle_update({"message": {
+        "message_id": 1, "date": 1, "text": "Hi all !",
+        "chat": {"id": -1, "type": "group"}, "from": {"id": 7, "is_bot": False, "first_name": "Ali"},
+    }})
+    assert sent == ["Kaypoh", "Auntie", "Ah Lian"]

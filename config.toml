@@ -9,6 +9,7 @@ claude_model = "claude-haiku-5-5" # used when provider = "claude"
 max_tokens = 300
 history_size = 30        # messages kept per group and fed to every call
 jump_in_chance = 0.10    # chance a character joins in on a human message that names nobody
+group_aliases = ["all", "yall"] # a human message with one of these words makes every character reply
 max_chain = 2            # max bot replies triggered by bot messages after one human message
 daily_call_cap = 300     # LLM calls per day; resets at local midnight
 user_msgs_per_min = 10   # per user; extra messages are ignored

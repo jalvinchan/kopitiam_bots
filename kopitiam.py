@@ -42,19 +42,34 @@ def is_named(text, bot):
     """True if text tags the bot (@username) or names it in plain text (any alias, whole word)."""
     if mentions(text, bot.username):
         return True
-    for alias in bot.aliases:
-        pattern = r"\s+".join(re.escape(part) for part in alias.split())
+    return has_word(text, bot.aliases)
+
+
+def has_word(text, words):
+    """True if text contains any word or phrase (case-insensitive, whole word).
+
+    "yall" also matches y'all (straight or curly apostrophe).
+    """
+    for word in words:
+        if word.lower() == "yall":
+            pattern = "y['\u2019]?all"
+        else:
+            pattern = r"\s+".join(re.escape(part) for part in word.split())
         if re.search(rf"(?<!\w){pattern}(?!\w)", text, re.IGNORECASE):
             return True
     return False
 
 
-def pick_responders(text, reply_to_bot_id, bots, chance, rng):
+def pick_responders(text, reply_to_bot_id, bots, chance, rng, group_aliases=()):
     """Bots that answer a human message.
 
-    Named or tagged bots and the bot being replied to answer. If nobody is addressed,
-    each bot jumps in on its own with probability `chance`.
+    A group word ("all", "yall") makes every bot answer. Otherwise named or tagged bots
+    and the bot being replied to answer. If nobody is addressed, each bot jumps in on
+    its own with probability `chance`. Only human messages come here, so bot lines
+    never ping the group.
     """
+    if has_word(text, group_aliases):
+        return list(bots)
     addressed = [
         b for b in bots if is_named(text, b) or (reply_to_bot_id is not None and b.bot_id == reply_to_bot_id)
     ]
@@ -63,12 +78,14 @@ def pick_responders(text, reply_to_bot_id, bots, chance, rng):
     return [b for b in bots if rng.random() < chance]
 
 
-def reply_reason(text, reply_to_bot_id, bot):
-    """Why a bot answers a human message: mention, name, reply-to or jump-in."""
+def reply_reason(text, reply_to_bot_id, bot, group_aliases=()):
+    """Why a bot answers a human message: mention, name, all, reply-to or jump-in."""
     if mentions(text, bot.username):
         return "mention"
     if is_named(text, bot):
         return "name"
+    if has_word(text, group_aliases):
+        return "all"
     if reply_to_bot_id is not None and bot.bot_id == reply_to_bot_id:
         return "reply-to"
     return "jump-in"
@@ -268,6 +285,7 @@ class Relay:
         self.allowed = set(s["allowed_chat_ids"])
         self.chance = s["jump_in_chance"]
         self.max_chain = s["max_chain"]
+        self.group_aliases = tuple(s.get("group_aliases", []))
         self.max_tokens = s["max_tokens"]
         self.bots = bots
         if provider == "deepseek":
@@ -338,9 +356,9 @@ class Relay:
             self.history.add(chat_id, name, msg["text"])
             log.info("Chat %s | %s: %r", chat_id, name, msg["text"])
             reply_to = (msg.get("reply_to_message") or {}).get("from", {}).get("id")
-            direct = pick_responders(msg["text"], reply_to, self.bots, self.chance, self.rng)
+            direct = pick_responders(msg["text"], reply_to, self.bots, self.chance, self.rng, self.group_aliases)
             for bot in direct:
-                log.info("Reply decision: %s replies (%s)", bot.name, reply_reason(msg["text"], reply_to, bot))
+                log.info("Reply decision: %s replies (%s)", bot.name, reply_reason(msg["text"], reply_to, bot, self.group_aliases))
             run_chain(direct, self.bots, lambda b: self.reply(b, chat_id), self.max_chain)
 
     # -- one reply ---------------------------------------------------------
