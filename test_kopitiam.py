@@ -9,7 +9,7 @@ import pytest
 import tempfile
 from pathlib import Path
 
-from kopitiam import load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, DailyCounter, parse_debate, notes_line, parse_notes, opener_instruction, parse_active_hours, parse_poll, should_open, pick_event, pick_reaction, pick_responders, reply_reason, run_chain
+from kopitiam import load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, DailyCounter, parse_debate, DEBATE_HINT, notes_line, parse_notes, opener_instruction, parse_active_hours, parse_poll, should_open, pick_event, pick_reaction, pick_responders, reply_reason, run_chain
 
 K = SimpleNamespace(id="kaypoh", name="Kaypoh", username="kaypoh_bot", busy_line="wait lah", refuse_line="too tired", bot_id=1, model="m", persona="p", aliases=("Kaypoh",), reaction_emojis=("👀",))
 A = SimpleNamespace(id="auntie", name="Auntie", username="auntie_bot", busy_line="wait lah", refuse_line="too tired", bot_id=2, model="m", persona="p", aliases=("Auntie", "Aunty"), reaction_emojis=("👍",))
@@ -435,7 +435,7 @@ def test_rename_updates_member_and_prompt_lists_members(monkeypatch):
     bot = SimpleNamespace(id="auntie", name="Auntie", model="m", persona="persona")
     relay.generate(bot, -1)
     system, prompt = seen[0]
-    assert "People in this group: Jacob, Mei\nNow:" in prompt
+    assert "People in this group: Jacob, Mei\nCurrent time" in prompt
     assert "Jacob" not in system and "Ali" not in prompt
 
 
@@ -542,11 +542,11 @@ def test_event_line_goes_in_the_request_not_the_system_prompt(monkeypatch):
     bot = SimpleNamespace(id="auntie", name="Auntie", model="m", persona="persona", events=("kaya ran out",))
     relay.generate(bot, -1)
     system, prompt = seen[0]
-    assert "Today for you: kaya ran out\nNow:" in prompt
+    assert "today for you: kaya ran out\nCurrent time" in prompt
     assert "kaya" not in system
     relay.events_on = False
     relay.generate(bot, -1)
-    assert "Today for you" not in seen[1][1]
+    assert "today for you" not in seen[1][1]
 
 
 def test_event_files_have_about_twenty_lines():
@@ -735,7 +735,7 @@ def test_notes_update_every_n_human_messages_and_reach_the_request(monkeypatch):
     assert relay.notes[-1]["auntie"] == ["Ali likes kopi", "Ali has a cat"]
     prompts.clear()
     relay.generate(A, -1)
-    assert "Your notes about people:\n- Ali likes kopi\n- Ali has a cat\nNow:" in prompts[0]
+    assert "Your notes about people:\n- Ali likes kopi\n- Ali has a cat\nCurrent time" in prompts[0]
     assert relay.counts[-1] == 3
 
 
@@ -759,7 +759,9 @@ def test_parse_debate():
     assert parse_debate("/debate kopi vs teh", USERNAMES) == "kopi vs teh"
     assert parse_debate("/debate@Auntie_Bot  pineapple on pizza\n ok", USERNAMES) == "pineapple on pizza ok"
     assert parse_debate("/debate@other_bot kopi", USERNAMES) is None
-    assert parse_debate("/debate", USERNAMES) is None
+    assert parse_debate("/debate", USERNAMES) == ""
+    assert parse_debate("/debate@auntie_bot", USERNAMES) == ""
+    assert parse_debate("/debate@other_bot", USERNAMES) is None
     assert parse_debate("let's /debate kopi", USERNAMES) is None
     assert parse_debate("/debatexyz kopi", USERNAMES) is None
 
@@ -804,6 +806,14 @@ def test_debate_command_starts_one_and_second_gets_wait_line(monkeypatch):
     assert relay.debating == {-1} and calls == []
     relay.handle_update(debate_update(2, "/debate@auntie_bot teh vs kopi"), K)
     assert [(m, p["text"]) for _, m, p in calls] == [("sendMessage", "wait lah")]
+
+
+def test_bare_debate_gets_one_fixed_hint_from_kaypoh(monkeypatch):
+    relay, calls = debate_relay(monkeypatch)
+    relay.complete = lambda *a: pytest.fail("no LLM call expected")
+    relay.handle_update(debate_update(1, "/debate"), K)
+    assert [(n, m, p["text"]) for n, m, p in calls] == [("Kaypoh", "sendMessage", DEBATE_HINT)]
+    assert relay.debating == set()
 
 
 def test_debate_refused_when_fewer_than_nine_calls_left(monkeypatch):

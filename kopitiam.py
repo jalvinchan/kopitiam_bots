@@ -176,12 +176,17 @@ def opener_instruction(now):
     return f"The chat has been quiet; start a conversation. {fit} Speak to the whole group, not to one person."
 
 
+DEBATE_HINT = "Debate what? Type /debate kopi vs teh lah 😏"
+
+
 def parse_debate(text, usernames):
-    """Topic of a '/debate <topic>' message (also '/debate@<one of our bots> <topic>'), or None."""
-    m = re.match(r"/debate(?:@(\w+))?\s+(\S.*)$", text.strip(), re.IGNORECASE | re.DOTALL)
+    """Topic of a '/debate <topic>' message (also '/debate@<one of our bots> <topic>').
+
+    Returns "" for a bare '/debate' with no topic, and None when the text is not a debate command."""
+    m = re.match(r"/debate(?:@(\w+))?(?:\s+(\S.*))?$", text.strip(), re.IGNORECASE | re.DOTALL)
     if not m or (m.group(1) and m.group(1).lower() not in {u.lower() for u in usernames}):
         return None
-    return " ".join(m.group(2).split())[:200]
+    return " ".join((m.group(2) or "").split())[:200]
 
 
 def message_key(msg):
@@ -589,8 +594,12 @@ class Relay:
             self.save()
             log.info("Chat %s | %s: %r", chat_id, name, msg["text"])
             topic = parse_debate(msg["text"], [b.username for b in self.bots]) if self.debate_on else None
-            if topic:
-                self.start_debate(chat_id, topic)
+            if topic is not None:
+                if topic:
+                    self.start_debate(chat_id, topic)
+                else:
+                    kaypoh = next((b for b in self.bots if b.name == "Kaypoh"), self.bots[0])
+                    self.say_fixed(kaypoh, chat_id, DEBATE_HINT)
                 self.maybe_update_notes(chat_id)
                 return
             direct = pick_responders(msg["text"], reply_to, self.bots, self.chance, self.rng, self.group_aliases)
@@ -797,11 +806,11 @@ class Relay:
         return f"{bot.persona}\n\nYou are {bot.name}. The other characters in this group: {others}. Everyone else is a human friend."
 
     def event_line(self, bot):
-        """'Today for you: <event>\n' for this character, or '' (switched off or no events)."""
+        """'Background ...: <event>\n' for this character, or '' (switched off or no events)."""
         if not self.events_on:
             return ""
         event = pick_event(getattr(bot, "events", ()), self.clock(ZoneInfo(self.timezone)).date(), bot.name)
-        return f"Today for you: {event}\n" if event else ""
+        return f"Background (do not mention unless it fits): today for you: {event}\n" if event else ""
 
     def generate(self, bot, chat_id, instruction=None):
         prompt = (
@@ -810,7 +819,7 @@ class Relay:
             f"{members_line(self.members.get(chat_id, {}))}"
             f"{notes_line(self.notes.get(chat_id, {}).get(bot.id, []))}"
             f"{self.event_line(bot)}"
-            f"Now: {format_now(self.clock(ZoneInfo(self.timezone)), self.timezone)}\n"
+            f"Current time, for reference only; mention it only if asked or clearly relevant: {format_now(self.clock(ZoneInfo(self.timezone)), self.timezone)}\n"
             f"Write {bot.name}'s next message. {instruction + ' ' if instruction else ''}Reply with the message text only."
         )
         text = self.complete(bot.model, self.system_prompt(bot), prompt)
