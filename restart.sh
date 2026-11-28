@@ -5,8 +5,7 @@ set -e
 cd "$(dirname "$0")"
 mkdir -p logs data
 
-# The second pattern also stops a relay that was started the old way (python kopitiam.py).
-pkill -f "kopitiam\.py|python -m kopitiam" 2>/dev/null || true
+pkill -f "python -m kopitiam" 2>/dev/null || true
 sleep 2
 
 # stderr also gets every log line, so start it fresh on each restart to keep it small.

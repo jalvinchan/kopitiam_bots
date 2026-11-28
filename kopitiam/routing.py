@@ -39,8 +39,8 @@ def has_word(text, words):
 def pick_responders(text, reply_to_bot_id, bots, chance, rng, group_aliases=()):
     """Bots that answer a human message.
 
-    A group word ("all", "yall") makes every bot answer. Otherwise named or tagged bots
-    and the bot being replied to answer. If nobody is addressed, each bot jumps in on
+    A group word (config: group words) makes every bot answer. Otherwise named or tagged bots
+    and the bot being replied to answer. If nobody is addressed,
     one random bot jumps in with probability `chance` (rolled once). Only human messages come here, so bot lines
     never ping the group.
     """
