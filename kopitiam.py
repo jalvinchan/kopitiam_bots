@@ -18,7 +18,7 @@ import time
 import tomllib
 from collections import deque
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, time as dtime, timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
 
@@ -141,6 +141,37 @@ class DailyCounter:
 
     def add(self, key):
         self.counts[key] = (self.now().date(), self.get(key) + 1)
+
+
+def parse_active_hours(text):
+    """'08:00-23:00' -> (time(8, 0), time(23, 0))."""
+    start, end = (dtime.fromisoformat(part.strip()) for part in text.split("-"))
+    return start, end
+
+
+def should_open(now, last_activity, quiet_hours, active_hours, opened_today, max_per_day):
+    """True if a group has been quiet long enough, it is daytime, and the daily limit is not reached."""
+    start, end = active_hours
+    return (
+        opened_today < max_per_day
+        and start <= now.time() < end
+        and now - last_activity >= timedelta(hours=quiet_hours)
+    )
+
+
+def opener_instruction(now):
+    """Instruction for a character who starts a chat; hints at what fits the time of day."""
+    if now.weekday() == 4 and now.hour >= 18:
+        fit = "It is Friday night: weekend plans or going out fit."
+    elif now.hour < 11:
+        fit = "It is morning: a morning greeting fits."
+    elif now.hour < 14:
+        fit = "It is lunchtime: lunch or lunch gossip fits."
+    elif now.hour < 18:
+        fit = "It is afternoon: a tea-time or after-lunch chat fits."
+    else:
+        fit = "It is evening: dinner or end-of-day chat fits."
+    return f"The chat has been quiet; start a conversation. {fit} Speak to the whole group, not to one person."
 
 
 def message_key(msg):
@@ -283,6 +314,11 @@ class Budget:
         self.user_times[user_id] = recent
         return True
 
+    def remaining(self):
+        """API calls left today."""
+        self._roll_day()
+        return max(0, self.daily_cap - self.calls)
+
     def take_call(self):
         """Ask to make one API call: 'ok', 'announce' (cap just hit, say closed once), or 'closed'."""
         self._roll_day()
@@ -407,6 +443,10 @@ class Relay:
         self.chance = s["jump_in_chance"]
         self.max_chain = s["max_chain"]
         self.group_aliases = tuple(s.get("group_aliases", []))
+        self.openers_on = s.get("openers", True)
+        self.quiet_hours = s.get("quiet_hours", 3)
+        self.active_hours = parse_active_hours(s.get("active_hours", "08:00-23:00"))
+        self.openers_per_day = s.get("openers_per_day", 3)
         self.polls_on = s.get("polls", True)
         self.polls_per_day = s.get("polls_per_day", 2)
         self.events_on = s.get("daily_events", True)
@@ -438,8 +478,13 @@ class Relay:
         self.seen = {}  # message key -> what the first copy decided
         self.seen_order = deque(maxlen=1000)
         self.warned = set()
-        self.poll_counts = DailyCounter(lambda: self.clock(ZoneInfo(self.timezone)))
+        self.poll_counts = DailyCounter(self.now)
+        self.opener_counts = DailyCounter(self.now)
+        self.last_activity = {chat_id: self.now() for chat_id in self.allowed}  # last message in each group
         self.api = {}
+
+    def now(self):
+        return self.clock(ZoneInfo(self.timezone))
 
     # -- polling -----------------------------------------------------------
 
@@ -494,6 +539,7 @@ class Relay:
                 return
             name = sender.get("first_name") or sender.get("username") or "Someone"
             record["name"] = name
+            self.last_activity[chat_id] = self.now()
             self.members.setdefault(chat_id, {})[str(sender.get("id"))] = name
             record["line"] = self.history.add(chat_id, reply_label(name, quoted, self.bots), msg["text"])
             self.save()
@@ -543,7 +589,7 @@ class Relay:
 
     # -- one reply ---------------------------------------------------------
 
-    def reply(self, bot, chat_id):
+    def reply(self, bot, chat_id, instruction=None):
         status = self.budget.take_call()
         if status == "closed":
             return None
@@ -551,7 +597,7 @@ class Relay:
             self.send(bot, chat_id, bot.closed_line)
             return None
         try:
-            text = self.generate(bot, chat_id)
+            text = self.generate(bot, chat_id, instruction)
         except Exception as e:
             log.warning("%s LLM error: %s", bot.name, type(e).__name__)
             return None
@@ -566,8 +612,38 @@ class Relay:
         if poll:
             self.send_poll(bot, chat_id, *poll)
             self.history.add(chat_id, bot.name, f"(started a poll: {poll[0]} {' / '.join(poll[1])})")
+        self.last_activity[chat_id] = self.now()
         self.save()
         return text or None
+
+    # -- characters start chats ---------------------------------------------
+
+    def timer(self):
+        """Every minute, check whether a quiet group needs an opener."""
+        while True:
+            time.sleep(60)
+            if not self.openers_on:
+                continue
+            for chat_id in self.allowed:
+                try:
+                    self.maybe_open(chat_id)
+                except Exception as e:
+                    log.warning("Opener error: %s", type(e).__name__)
+
+    def maybe_open(self, chat_id):
+        with self.lock:
+            now = self.now()
+            if not should_open(
+                now, self.last_activity[chat_id], self.quiet_hours, self.active_hours,
+                self.opener_counts.get(chat_id), self.openers_per_day,
+            ) or self.budget.remaining() < 1:
+                return
+            self.opener_counts.add(chat_id)
+            self.last_activity[chat_id] = now  # spaces out tries if the call fails
+            bot = self.rng.choice(self.bots)
+            log.info("Chat %s | %s starts a chat", chat_id, bot.name)
+            instructions = [opener_instruction(now)]  # only the first speaker opens; chained replies are normal
+            run_chain([bot], self.bots, lambda b: self.reply(b, chat_id, instructions.pop() if instructions else None), self.max_chain)
 
     def poll_allowed(self, bot, chat_id):
         """True (and counts it) if this bot may start a poll in this group today."""
@@ -602,14 +678,14 @@ class Relay:
         event = pick_event(getattr(bot, "events", ()), self.clock(ZoneInfo(self.timezone)).date(), bot.name)
         return f"Today for you: {event}\n" if event else ""
 
-    def generate(self, bot, chat_id):
+    def generate(self, bot, chat_id, instruction=None):
         prompt = (
             "Group chat so far (newest last):\n"
             f"{self.history.render(chat_id)}\n\n"
             f"{members_line(self.members.get(chat_id, {}))}"
             f"{self.event_line(bot)}"
             f"Now: {format_now(self.clock(ZoneInfo(self.timezone)), self.timezone)}\n"
-            f"Write {bot.name}'s next message. Reply with the message text only."
+            f"Write {bot.name}'s next message. {instruction + ' ' if instruction else ''}Reply with the message text only."
         )
         text = self.complete(bot.model, self.system_prompt(bot), prompt)
         return clean_reply(text, bot.name) or None
@@ -675,6 +751,7 @@ def main():
 
     for bot in bots:
         threading.Thread(target=relay.poll, args=(bot,), daemon=True).start()
+    threading.Thread(target=relay.timer, daemon=True).start()
     try:
         while True:
             time.sleep(3600)

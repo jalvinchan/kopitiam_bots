@@ -110,6 +110,10 @@ Each one has a switch in `config.toml` under `[settings]`. Their LLM calls count
 
 `polls = true`, `polls_per_day = 2` (per group). Characters with `polls = true` in `config.toml` (only Kaypoh) may end a reply with `[poll: Question? | Option A | Option B]` (2-4 options). The relay removes the marker, posts the text, then posts a non-anonymous poll from that character's bot. Over the limit or malformed: the marker is just removed. Kaypoh's persona says to use it rarely.
 
+### Characters start chats
+
+`openers = true`, `quiet_hours = 3`, `active_hours = "08:00-23:00"` (local time), `openers_per_day = 3` (per group). A timer checks every minute. When a group has been quiet for `quiet_hours` and local time is inside `active_hours`, one random character posts an opener that fits the time of day (morning, lunch, Friday night...). Bot-to-bot chains work as usual. The daily counts reset on restart.
+
 ## Tests
 
 ```

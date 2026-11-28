@@ -9,7 +9,7 @@ import pytest
 import tempfile
 from pathlib import Path
 
-from kopitiam import load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, DailyCounter, parse_poll, pick_event, pick_reaction, pick_responders, reply_reason, run_chain
+from kopitiam import load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, DailyCounter, opener_instruction, parse_active_hours, parse_poll, should_open, pick_event, pick_reaction, pick_responders, reply_reason, run_chain
 
 K = SimpleNamespace(id="kaypoh", name="Kaypoh", username="kaypoh_bot", bot_id=1, aliases=("Kaypoh",), reaction_emojis=("👀",))
 A = SimpleNamespace(id="auntie", name="Auntie", username="auntie_bot", bot_id=2, aliases=("Auntie", "Aunty"), reaction_emojis=("👍",))
@@ -564,7 +564,7 @@ def poll_relay(monkeypatch, text, **extra):
     relay.reply = type(relay).reply.__get__(relay)  # make_relay fakes reply; these tests need the real one
     calls = []
     relay.api = {b.id: SimpleNamespace(call=lambda method, _b=b, **p: calls.append((_b.name, method, p))) for b in BOTS}
-    relay.generate = lambda bot, chat_id: text
+    relay.generate = lambda bot, chat_id, instruction=None: text
     return relay, calls
 
 
@@ -590,3 +590,76 @@ def test_poll_from_other_character_or_switched_off_is_only_stripped(monkeypatch)
     relay, calls = poll_relay(monkeypatch, "hmm [poll: Q? | A | B]", polls=False)
     relay.reply(K, -1)
     assert [m for _, m, _ in calls] == ["sendMessage"]
+
+
+# --- characters start chats ---
+
+HOURS = parse_active_hours("08:00-23:00")
+
+
+def test_should_open_needs_quiet_daytime_and_room_under_limit():
+    from datetime import time
+
+    assert HOURS == (time(8, 0), time(23, 0))
+    noon = datetime(2026, 11, 26, 12, 0)
+    long_ago, recent = noon - timedelta(hours=3), noon - timedelta(hours=2, minutes=59)
+    assert should_open(noon, long_ago, 3, HOURS, 0, 3)
+    assert not should_open(noon, recent, 3, HOURS, 0, 3)
+    assert not should_open(noon, long_ago, 3, HOURS, 3, 3)
+    assert not should_open(noon.replace(hour=7, minute=59), long_ago, 3, HOURS, 0, 3)
+    assert not should_open(noon.replace(hour=23), long_ago, 3, HOURS, 0, 3)
+
+
+def test_opener_instruction_fits_time_of_day():
+    thursday, friday = datetime(2026, 11, 26), datetime(2026, 11, 27)
+    assert "morning" in opener_instruction(thursday.replace(hour=9))
+    assert "lunch" in opener_instruction(thursday.replace(hour=12))
+    assert "afternoon" in opener_instruction(thursday.replace(hour=15))
+    assert "evening" in opener_instruction(thursday.replace(hour=20))
+    assert "Friday night" in opener_instruction(friday.replace(hour=20))
+    assert "evening" in opener_instruction(thursday.replace(hour=20)) and "quiet" in opener_instruction(thursday)
+
+
+def opener_relay(monkeypatch, now, **extra):
+    relay, _ = make_relay(monkeypatch, {}, daily_call_cap=5, **extra)
+    relay.clock = lambda tz: now[0].replace(tzinfo=tz)  # naive test times become local times
+    relay.last_activity = {-1: relay.now() - timedelta(hours=4)}
+    spoken = []
+
+    def fake_reply(bot, chat_id, instruction=None):
+        spoken.append((bot.name, instruction))
+        relay.last_activity[chat_id] = relay.now()
+        return "hi"  # names nobody, so no chain
+
+    monkeypatch.setattr(relay, "reply", fake_reply)
+    return relay, spoken
+
+
+def test_opener_posts_once_with_instruction_and_respects_daily_limit(monkeypatch):
+    now = [datetime(2026, 11, 26, 12, 0)]
+    relay, spoken = opener_relay(monkeypatch, now, openers_per_day=2)
+    relay.maybe_open(-1)
+    assert len(spoken) == 1 and "lunch" in spoken[0][1]
+    relay.maybe_open(-1)  # chat is not quiet any more
+    assert len(spoken) == 1
+    for _ in range(3):
+        now[0] += timedelta(hours=4) if now[0].hour < 18 else timedelta(minutes=1)
+        relay.last_activity[-1] = relay.now() - timedelta(hours=4)
+        relay.maybe_open(-1)
+    assert len(spoken) == 2  # limit 2 per day
+
+
+def test_opener_skips_when_daily_cap_is_used_up(monkeypatch):
+    now = [datetime(2026, 11, 26, 12, 0)]
+    relay, spoken = opener_relay(monkeypatch, now)
+    relay.budget.calls = relay.budget.daily_cap
+    relay.maybe_open(-1)
+    assert spoken == []
+
+
+def test_instruction_reaches_the_prompt(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {})
+    seen = []
+    relay.complete = lambda model, system, prompt: seen.append(prompt) or "hi"
+    relay.generate(SimpleNamespace(name="Auntie", model="m", persona="p"), -1, "The chat has been quiet; start a conversation.")
+    assert "next message. The chat has been quiet; start a conversation. Reply with" in seen[0]
