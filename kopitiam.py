@@ -149,6 +149,19 @@ class History:
         return "\n".join(f"{who}: {text}" for who, text in self.chats.get(chat_id, ()))
 
 
+def reply_label(name, quoted, bots, max_quote=200):
+    """Speaker label for a human line; adds the quoted message when it is a Telegram reply."""
+    text = " ".join((quoted.get("text") or quoted.get("caption") or "").split())
+    if not text:
+        return name
+    author = quoted.get("from") or {}
+    bot = next((b for b in bots if b.bot_id == author.get("id")), None)
+    who = bot.name if bot else author.get("first_name") or author.get("username") or "Someone"
+    if len(text) > max_quote:
+        text = text[:max_quote].rstrip() + "..."
+    return f'{name} (replying to {who}: "{text}")'
+
+
 class Budget:
     """Per-day API call cap and per-user rate limit. `now` returns a local datetime."""
 
@@ -364,9 +377,10 @@ class Relay:
                 log.info("Rate limit hit for user %s", sender.get("id"))
                 return
             name = sender.get("first_name") or sender.get("username") or "Someone"
-            self.history.add(chat_id, name, msg["text"])
+            quoted = msg.get("reply_to_message") or {}
+            self.history.add(chat_id, reply_label(name, quoted, self.bots), msg["text"])
             log.info("Chat %s | %s: %r", chat_id, name, msg["text"])
-            reply_to = (msg.get("reply_to_message") or {}).get("from", {}).get("id")
+            reply_to = quoted.get("from", {}).get("id")
             direct = pick_responders(msg["text"], reply_to, self.bots, self.chance, self.rng, self.group_aliases)
             for bot in direct:
                 log.info("Reply decision: %s replies (%s)", bot.name, reply_reason(msg["text"], reply_to, bot, self.group_aliases))
