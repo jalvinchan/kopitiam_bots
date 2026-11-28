@@ -1,7 +1,7 @@
 [settings]
 # Group chat IDs the bots work in (negative numbers). Empty at first: run the
 # relay, send a message in your group, and read the ID from the log.
-allowed_chat_ids = [-1001111111111]
+allowed_chat_ids = [-1001111111111, -1002222222222]
 
 provider = "deepseek"            # "deepseek" or "claude"; only that provider's key is needed in .env
 default_model = "deepseek-flash" # used when provider = "deepseek"
