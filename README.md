@@ -22,7 +22,7 @@ The bots ignore every chat that is not on the list (DMs too).
 
 - Someone `@mentions` the bot, writes its name in plain text (case-insensitive, whole word; names are the `aliases` in `config.toml`), or replies to one of its messages. Several mentions: each one answers.
 - A human message with a word from `group_aliases` (default `all`, `yall`, also `y'all`; whole word, so "all good" counts too) makes every character answer. Bot messages never do this.
-- Otherwise each bot jumps in on its own with a 10% chance (`jump_in_chance`).
+- Otherwise with a 10% chance (`jump_in_chance`) one random character jumps in. At most one.
 - A character's reply can tag another character. That one may answer. At most 2 such bot-to-bot replies follow any human message (`max_chain`).
 
 ## Limits

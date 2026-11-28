@@ -24,6 +24,9 @@ class FixedRng:
     def random(self):
         return self.value
 
+    def choice(self, items):
+        return items[0]
+
 
 def names(bots):
     return [b.name for b in bots]
@@ -54,9 +57,17 @@ def test_addressed_bot_means_no_random_jump_in():
 
 
 def test_jump_in_chance():
-    assert pick_responders("hello all", None, BOTS, 0.1, FixedRng(0.05)) == BOTS
-    assert pick_responders("hello all", None, BOTS, 0.1, FixedRng(0.5)) == []
-    assert pick_responders("hello all", None, BOTS, 0.0, random.Random(1)) == []
+    assert pick_responders("hello", None, BOTS, 0.1, FixedRng(0.05)) == [BOTS[0]]
+    assert pick_responders("hello", None, BOTS, 0.1, FixedRng(0.5)) == []
+    assert pick_responders("hello", None, BOTS, 0.0, random.Random(1)) == []
+
+
+def test_jump_in_is_one_character_at_about_ten_percent():
+    rng = random.Random(42)
+    runs = 20000
+    sizes = [len(pick_responders("hello", None, BOTS, 0.10, rng)) for _ in range(runs)]
+    assert max(sizes) == 1
+    assert 0.08 < sum(sizes) / runs < 0.12
 
 
 def test_plain_name_is_case_insensitive_whole_word():

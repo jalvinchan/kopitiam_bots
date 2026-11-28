@@ -67,7 +67,7 @@ def pick_responders(text, reply_to_bot_id, bots, chance, rng, group_aliases=()):
 
     A group word ("all", "yall") makes every bot answer. Otherwise named or tagged bots
     and the bot being replied to answer. If nobody is addressed, each bot jumps in on
-    its own with probability `chance`. Only human messages come here, so bot lines
+    one random bot jumps in with probability `chance` (rolled once). Only human messages come here, so bot lines
     never ping the group.
     """
     if has_word(text, group_aliases):
@@ -77,7 +77,9 @@ def pick_responders(text, reply_to_bot_id, bots, chance, rng, group_aliases=()):
     ]
     if addressed:
         return addressed
-    return [b for b in bots if rng.random() < chance]
+    if bots and rng.random() < chance:
+        return [rng.choice(bots)]
+    return []
 
 
 def reply_reason(text, reply_to_bot_id, bot, group_aliases=()):
