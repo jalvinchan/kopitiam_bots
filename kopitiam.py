@@ -198,7 +198,7 @@ def parse_debate(text, usernames):
 # -- ask (web search through the local claude CLI) -------------------------
 
 ASK_HINT = "Ask what? Type /ask who won the football last night 🔍"
-ASK_WAIT_LINE = "Wait ah, I go check one check."
+ASK_WAIT_LINE = "Wait ah, I go check one check."  # fallback when a character has no ask_wait_lines
 ASK_NOT_ALLOWED_LINE = "Wah this one only boss can ask leh"
 ASK_CAP_LINE = "Aiyo, today already ask too many times, tomorrow ah."
 ASK_BUSY_LINE = "Wait ah, I still checking the last one."
@@ -601,6 +601,7 @@ class Bot:
     reaction_emojis: tuple = ()
     events: tuple = ()
     polls: bool = False
+    ask_wait_lines: tuple = ()
     busy_line: str = "Wait lah, we already debating one thing!"
     refuse_line: str = "Aiyo, too tired to debate today. Next time lah."
 
@@ -656,6 +657,7 @@ def load_bots(config, default_model):
                 reaction_emojis=tuple(c.get("reaction_emojis", [])),
                 events=events,
                 polls=c.get("polls", False),
+                ask_wait_lines=tuple(c.get("ask_wait_lines", [])),
                 busy_line=c.get("busy_line", Bot.busy_line),
                 refuse_line=c.get("refuse_line", Bot.refuse_line),
             )
@@ -931,7 +933,7 @@ class Relay:
             self.asking = True
             self.ask_counts.add("all")
             log.info("Chat %s | ask starts, answered by %s", chat_id, bot.name)
-            self.say_fixed(bot, chat_id, ASK_WAIT_LINE)
+            self.say_fixed(bot, chat_id, self.rng.choice(bot.ask_wait_lines or (ASK_WAIT_LINE,)))
             threading.Thread(target=self.run_ask, args=(chat_id, bot, question), daemon=True).start()
 
     def run_ask(self, chat_id, bot, question):

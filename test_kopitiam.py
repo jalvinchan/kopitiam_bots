@@ -11,9 +11,9 @@ from pathlib import Path
 
 from kopitiam import parse_ask, ask_command, ask_env, ASK_HINT, ASK_WAIT_LINE, ASK_NOT_ALLOWED_LINE, ASK_CAP_LINE, ASK_BUSY_LINE, ASK_FAILED_LINE, load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, DailyCounter, parse_debate, DEBATE_HINT, parse_news, parse_feed, pick_headlines, NEWS_DOWN_LINE, notes_line, parse_notes, opener_instruction, parse_active_hours, parse_poll, should_open, pick_event, pick_reaction, pick_responders, reply_reason, run_chain
 
-K = SimpleNamespace(id="kaypoh", name="Kaypoh", username="kaypoh_bot", busy_line="wait lah", refuse_line="too tired", bot_id=1, model="m", persona="p", aliases=("Kaypoh",), reaction_emojis=("👀",))
-A = SimpleNamespace(id="auntie", name="Auntie", username="auntie_bot", busy_line="wait lah", refuse_line="too tired", bot_id=2, model="m", persona="p", aliases=("Auntie", "Aunty"), reaction_emojis=("👍",))
-L = SimpleNamespace(id="ahlian", name="Ah Lian", username="ahlian_bot", busy_line="wait lah", refuse_line="too tired", bot_id=3, model="m", persona="p", aliases=("Ah Lian", "Ahlian"), reaction_emojis=("💅",))
+K = SimpleNamespace(ask_wait_lines=(),id="kaypoh", name="Kaypoh", username="kaypoh_bot", busy_line="wait lah", refuse_line="too tired", bot_id=1, model="m", persona="p", aliases=("Kaypoh",), reaction_emojis=("👀",))
+A = SimpleNamespace(ask_wait_lines=(),id="auntie", name="Auntie", username="auntie_bot", busy_line="wait lah", refuse_line="too tired", bot_id=2, model="m", persona="p", aliases=("Auntie", "Aunty"), reaction_emojis=("👍",))
+L = SimpleNamespace(ask_wait_lines=(),id="ahlian", name="Ah Lian", username="ahlian_bot", busy_line="wait lah", refuse_line="too tired", bot_id=3, model="m", persona="p", aliases=("Ah Lian", "Ahlian"), reaction_emojis=("💅",))
 BOTS = [K, A, L]
 
 
@@ -1164,3 +1164,15 @@ def test_ask_uses_claude_path_from_config_else_which(monkeypatch):
     relay.handle_update(debate_update(1, "/ask who"), K)
     threads[0][0](*threads[0][1])
     assert runs[0][0][:6] == ["sudo", "-n", "-u", "kopitiam-ask", "-H", "/Users/kopitiam-ask/.local/bin/claude"]
+
+
+def test_ask_wait_line_comes_from_own_character_list(monkeypatch):
+    import tomllib
+    from kopitiam import HERE
+    lines = {c["name"]: c["ask_wait_lines"] for c in tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))["characters"]}
+    assert set(lines) == {"Kaypoh", "Auntie", "Ah Lian"} and all(len(v) == 5 for v in lines.values())
+    for bot, name in ((K, "Kaypoh"), (A, "Auntie"), (L, "Ah Lian")):
+        monkeypatch.setattr(bot, "ask_wait_lines", tuple(lines[name]), raising=False)
+        relay, calls, prompts, runs, threads = ask_relay(monkeypatch)
+        relay.handle_update(debate_update(1, f"/ask {name.lower().replace(' ', '')} capital of France"), K)
+        assert texts(calls)[0][1] in lines[name]

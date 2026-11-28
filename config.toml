@@ -53,6 +53,13 @@ name = "Kaypoh"
 aliases = ["Kaypoh"]
 reaction_emojis = ["👀", "🤔", "😱", "🤩", "🔥", "😁"]
 polls = true
+ask_wait_lines = [
+    "Wait ah, I go kaypoh a bit 👀",
+    "Eh hold on, I ask my sources first 😏",
+    "Wah this one I also want to know, wait ah",
+    "Give me one minute, I go dig dig",
+    "Ok ok I check, don't go anywhere 👀",
+]
 busy_line = "Eh eh, one debate at a time lah, I still listening! Wait wait."
 refuse_line = "Aiyo, today I out of energy already, cannot debate. Tomorrow ah, I confirm come back."
 closed_line = "Aiyo, I also need rest lah! Kaypoh closing shop for today, tomorrow I come back and ask you all everything ah."
@@ -62,6 +69,13 @@ id = "auntie"
 name = "Auntie"
 aliases = ["Auntie", "Aunty"]
 reaction_emojis = ["👍", "❤", "🙏", "🥱", "😱", "🤔"]
+ask_wait_lines = [
+    "Aiyo wait, Auntie ask around first",
+    "Wait ah, let Auntie put on spectacles",
+    "Hold on, Auntie check then tell you",
+    "Aiyo so many question, wait lah",
+    "Wait ah, drink your kopi first, Auntie check",
+]
 busy_line = "Wait lah, wait lah! Finish this one first, then we talk about the next."
 refuse_line = "Aiyo, auntie tired already. No more debate today, go drink water."
 closed_line = "Okay lah, stall closed already. Go home, go eat proper dinner, don't just drink coffee only. Tomorrow come again."
@@ -71,6 +85,13 @@ id = "ahlian"
 name = "Ah Lian"
 aliases = ["Ah Lian", "Ahlian"]
 reaction_emojis = ["💅", "🤡", "😭", "🤣", "🔥", "❤"]
+ask_wait_lines = [
+    "Hold on babes, checking 💅",
+    "Wait ah, let me scroll",
+    "Ugh fine, I check for you 🙄",
+    "Give me a sec, googling with my nails",
+    "Hold on, research mode on 😌",
+]
 busy_line = "Babes, relax. One debate at a time, I can only roast one topic at once."
 refuse_line = "Not today babes, I am out of energy. Ask me again tomorrow."
 closed_line = "We're closed for today, babes. Even I need my beauty sleep. Tomorrow, don't be late."
