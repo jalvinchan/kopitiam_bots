@@ -118,6 +118,10 @@ Each one has a switch in `config.toml` under `[settings]`. Their LLM calls count
 
 `memory = true`, `memory_every = 50`. Every `memory_every` human messages in a group, each character makes one LLM call to rewrite its notes about the humans (at most 10 short lines, in its own voice, facts from the chat only; the prompt forbids health, address and money details). Notes are saved in `state.json` and shown to that character as "Your notes about people" near the end of its request. Delete `state.json` (or the `notes` part) to wipe them.
 
+### Group debates
+
+`debate = true`. A human message `/debate <topic>` (or `/debate@<one of our bots> <topic>`) starts a debate: 3 rounds, each character speaks once per round in turn, each seeing the debate so far. Then Kaypoh's bot posts a "Who won?" poll with the 3 names. It costs 9 calls, so it is refused (a ready-made in-character line, no LLM call) if fewer than 9 remain in `daily_call_cap`. One debate at a time per group: a second `/debate` gets one in-character "wait lah" line. The lines are `busy_line` and `refuse_line` per character in `config.toml`. `debate_rounds` (default 3) is optional.
+
 ## Tests
 
 ```

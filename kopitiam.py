@@ -174,6 +174,14 @@ def opener_instruction(now):
     return f"The chat has been quiet; start a conversation. {fit} Speak to the whole group, not to one person."
 
 
+def parse_debate(text, usernames):
+    """Topic of a '/debate <topic>' message (also '/debate@<one of our bots> <topic>'), or None."""
+    m = re.match(r"/debate(?:@(\w+))?\s+(\S.*)$", text.strip(), re.IGNORECASE | re.DOTALL)
+    if not m or (m.group(1) and m.group(1).lower() not in {u.lower() for u in usernames}):
+        return None
+    return " ".join(m.group(2).split())[:200]
+
+
 def message_key(msg):
     """Identity of a human message that is the same for every bot's poller.
 
@@ -400,6 +408,8 @@ class Bot:
     reaction_emojis: tuple = ()
     events: tuple = ()
     polls: bool = False
+    busy_line: str = "Wait lah, we already debating one thing!"
+    refuse_line: str = "Aiyo, too tired to debate today. Next time lah."
 
 
 class TelegramError(Exception):
@@ -453,6 +463,8 @@ def load_bots(config, default_model):
                 reaction_emojis=tuple(c.get("reaction_emojis", [])),
                 events=events,
                 polls=c.get("polls", False),
+                busy_line=c.get("busy_line", Bot.busy_line),
+                refuse_line=c.get("refuse_line", Bot.refuse_line),
             )
         )
     return bots
@@ -469,6 +481,9 @@ class Relay:
         self.quiet_hours = s.get("quiet_hours", 3)
         self.active_hours = parse_active_hours(s.get("active_hours", "08:00-23:00"))
         self.openers_per_day = s.get("openers_per_day", 3)
+        self.debate_on = s.get("debate", True)
+        self.debate_rounds = s.get("debate_rounds", 3)
+        self.debating = set()  # chat ids with a debate running
         self.memory_on = s.get("memory", True)
         self.memory_every = s.get("memory_every", 50)
         self.polls_on = s.get("polls", True)
@@ -571,13 +586,17 @@ class Relay:
             self.counts[chat_id] = self.counts.get(chat_id, 0) + 1
             self.save()
             log.info("Chat %s | %s: %r", chat_id, name, msg["text"])
+            topic = parse_debate(msg["text"], [b.username for b in self.bots]) if self.debate_on else None
+            if topic:
+                self.start_debate(chat_id, topic)
+                self.maybe_update_notes(chat_id)
+                return
             direct = pick_responders(msg["text"], reply_to, self.bots, self.chance, self.rng, self.group_aliases)
             record["direct"] = {b.name for b in direct}
             for bot in direct:
                 log.info("Reply decision: %s replies (%s)", bot.name, reply_reason(msg["text"], reply_to, bot, self.group_aliases))
             run_chain(direct, self.bots, lambda b: self.reply(b, chat_id), self.max_chain)
-            if self.memory_on and self.counts[chat_id] % self.memory_every == 0:
-                self.update_notes(chat_id)
+            self.maybe_update_notes(chat_id)
             if not direct and self.reactions_on:
                 record["reaction"] = pick_reaction(self.bots, self.reaction_chance, self.rng)
                 self.try_react(record, chat_id)
@@ -674,7 +693,51 @@ class Relay:
             instructions = [opener_instruction(now)]  # only the first speaker opens; chained replies are normal
             run_chain([bot], self.bots, lambda b: self.reply(b, chat_id, instructions.pop() if instructions else None), self.max_chain)
 
+    # -- group debates --------------------------------------------------------
+
+    def say_fixed(self, bot, chat_id, text):
+        """Post a ready-made line (no LLM call) and keep it in the history."""
+        self.send(bot, chat_id, text)
+        self.history.add(chat_id, bot.name, text)
+        self.save()
+
+    def start_debate(self, chat_id, topic):
+        """Called with the lock held. Starts a debate in its own thread, or answers with one canned line."""
+        speaker = self.rng.choice(self.bots)
+        if chat_id in self.debating:
+            self.say_fixed(speaker, chat_id, speaker.busy_line)
+        elif self.budget.remaining() < self.debate_rounds * len(self.bots):
+            self.say_fixed(speaker, chat_id, speaker.refuse_line)
+        else:
+            self.debating.add(chat_id)
+            log.info("Chat %s | debate starts: %r", chat_id, topic)
+            threading.Thread(target=self.run_debate, args=(chat_id, topic), daemon=True).start()
+
+    def run_debate(self, chat_id, topic):
+        """Each round, every character speaks once in turn. Takes the lock one line at a time so chat goes on."""
+        try:
+            for round_no in range(1, self.debate_rounds + 1):
+                for bot in self.bots:
+                    instruction = (
+                        f"We are in a debate on this topic: {topic}. This is round {round_no} of {self.debate_rounds}. "
+                        "Take your own side as your character and answer what the others said. Keep it to one or two short lines."
+                    )
+                    with self.lock:
+                        self.reply(bot, chat_id, instruction)
+            judge = next((b for b in self.bots if b.polls), None)
+            if judge:
+                with self.lock:
+                    self.send_poll(judge, chat_id, "Who won?", [b.name for b in self.bots])
+        except Exception as e:
+            log.warning("Debate error: %s", type(e).__name__)
+        finally:
+            self.debating.discard(chat_id)
+
     # -- long-term memory ---------------------------------------------------
+
+    def maybe_update_notes(self, chat_id):
+        if self.memory_on and self.counts[chat_id] % self.memory_every == 0:
+            self.update_notes(chat_id)
 
     def update_notes(self, chat_id):
         """One LLM call per character: rewrite its notes about the humans. Needs a free call for each."""

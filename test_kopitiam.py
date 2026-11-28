@@ -9,11 +9,11 @@ import pytest
 import tempfile
 from pathlib import Path
 
-from kopitiam import load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, DailyCounter, notes_line, parse_notes, opener_instruction, parse_active_hours, parse_poll, should_open, pick_event, pick_reaction, pick_responders, reply_reason, run_chain
+from kopitiam import load_state, save_state, members_line, Budget, reply_label, format_now, History, chain_targets, clean_reply, is_named, mentions, pick_provider, DailyCounter, parse_debate, notes_line, parse_notes, opener_instruction, parse_active_hours, parse_poll, should_open, pick_event, pick_reaction, pick_responders, reply_reason, run_chain
 
-K = SimpleNamespace(id="kaypoh", name="Kaypoh", username="kaypoh_bot", bot_id=1, model="m", persona="p", aliases=("Kaypoh",), reaction_emojis=("👀",))
-A = SimpleNamespace(id="auntie", name="Auntie", username="auntie_bot", bot_id=2, model="m", persona="p", aliases=("Auntie", "Aunty"), reaction_emojis=("👍",))
-L = SimpleNamespace(id="ahlian", name="Ah Lian", username="ahlian_bot", bot_id=3, model="m", persona="p", aliases=("Ah Lian", "Ahlian"), reaction_emojis=("💅",))
+K = SimpleNamespace(id="kaypoh", name="Kaypoh", username="kaypoh_bot", busy_line="wait lah", refuse_line="too tired", bot_id=1, model="m", persona="p", aliases=("Kaypoh",), reaction_emojis=("👀",))
+A = SimpleNamespace(id="auntie", name="Auntie", username="auntie_bot", busy_line="wait lah", refuse_line="too tired", bot_id=2, model="m", persona="p", aliases=("Auntie", "Aunty"), reaction_emojis=("👍",))
+L = SimpleNamespace(id="ahlian", name="Ah Lian", username="ahlian_bot", busy_line="wait lah", refuse_line="too tired", bot_id=3, model="m", persona="p", aliases=("Ah Lian", "Ahlian"), reaction_emojis=("💅",))
 BOTS = [K, A, L]
 
 
@@ -727,3 +727,78 @@ def test_notes_update_skipped_when_off_or_cap_short(monkeypatch):
     relay.budget.calls = relay.budget.daily_cap - 1  # only one call left
     relay.handle_update(human_update(2))
     assert list(relay.notes[-1]) == ["kaypoh"] and relay.budget.remaining() == 0
+
+
+# --- group debates ---
+
+USERNAMES = ["kaypoh_bot", "auntie_bot", "ahlian_bot"]
+
+
+def test_parse_debate():
+    assert parse_debate("/debate kopi vs teh", USERNAMES) == "kopi vs teh"
+    assert parse_debate("/debate@Auntie_Bot  pineapple on pizza\n ok", USERNAMES) == "pineapple on pizza ok"
+    assert parse_debate("/debate@other_bot kopi", USERNAMES) is None
+    assert parse_debate("/debate", USERNAMES) is None
+    assert parse_debate("let's /debate kopi", USERNAMES) is None
+    assert parse_debate("/debatexyz kopi", USERNAMES) is None
+
+
+def debate_relay(monkeypatch, **extra):
+    relay, _ = make_relay(monkeypatch, {}, **extra)
+    relay.reply = type(relay).reply.__get__(relay)
+    calls = []
+    relay.api = {b.id: SimpleNamespace(call=lambda method, _b=b, **p: calls.append((_b.name, method, p))) for b in BOTS}
+    return relay, calls
+
+
+def debate_update(i, text):
+    u = human_update(i)
+    u["message"]["text"] = text
+    return u
+
+
+def test_debate_runs_three_rounds_in_turn_then_who_won_poll(monkeypatch):
+    K.polls = True
+    relay, calls = debate_relay(monkeypatch)
+    prompts = []
+    relay.complete = lambda model, system, prompt: prompts.append(prompt) or "my side"
+    relay.debating.add(-1)
+    relay.run_debate(-1, "kopi vs teh")
+    speakers = [n for n, m, _ in calls if m == "sendMessage"]
+    assert speakers == ["Kaypoh", "Auntie", "Ah Lian"] * 3
+    assert relay.budget.calls == 9
+    assert "round 1 of 3" in prompts[0] and "round 3 of 3" in prompts[-1] and "kopi vs teh" in prompts[0]
+    assert prompts[-1].count("my side") >= 8  # sees the debate so far
+    name, method, poll = calls[-1]
+    assert (name, method) == ("Kaypoh", "sendPoll")
+    assert poll["question"] == "Who won?" and [o["text"] for o in poll["options"]] == ["Kaypoh", "Auntie", "Ah Lian"]
+    assert -1 not in relay.debating
+
+
+def test_debate_command_starts_one_and_second_gets_wait_line(monkeypatch):
+    relay, calls = debate_relay(monkeypatch)
+    started = []
+    monkeypatch.setattr(relay, "run_debate", lambda chat_id, topic: started.append(topic))  # stays "running"
+    relay.handle_update(debate_update(1, "/debate kopi vs teh"), K)
+    assert relay.debating == {-1} and calls == []
+    relay.handle_update(debate_update(2, "/debate@auntie_bot teh vs kopi"), K)
+    assert [(m, p["text"]) for _, m, p in calls] == [("sendMessage", "wait lah")]
+
+
+def test_debate_refused_when_fewer_than_nine_calls_left(monkeypatch):
+    relay, calls = debate_relay(monkeypatch)
+    monkeypatch.setattr(relay, "run_debate", lambda chat_id, topic: None)
+    relay.budget.calls = relay.budget.daily_cap - 8
+    relay.handle_update(debate_update(1, "/debate kopi vs teh"), K)
+    assert relay.debating == set()
+    assert [p["text"] for _, _, p in calls] == ["too tired"]
+    assert relay.budget.calls == relay.budget.daily_cap - 8  # the refusal costs no call
+    relay.budget.calls = relay.budget.daily_cap - 9
+    relay.handle_update(debate_update(2, "/debate teh"), K)
+    assert relay.debating == {-1}
+
+
+def test_debate_off_is_a_normal_message(monkeypatch):
+    relay, calls = debate_relay(monkeypatch, debate=False)
+    relay.handle_update(debate_update(1, "/debate kopi"), K)
+    assert relay.debating == set()

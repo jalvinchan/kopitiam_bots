@@ -22,6 +22,7 @@ openers = true           # a character starts a chat when a group has been quiet
 quiet_hours = 3          # quiet for this long (hours)...
 active_hours = "08:00-23:00" # ...and local time inside this range
 openers_per_day = 3      # per group
+debate = true            # "/debate <topic>" starts a 3-round debate (costs 9 calls), then a "Who won?" poll
 memory = true            # characters keep notes about the humans, updated every memory_every human messages
 memory_every = 50        # per group; costs one call per character each time
 polls = true             # Kaypoh may end a reply with a poll marker; the relay posts it as a poll
@@ -40,6 +41,8 @@ name = "Kaypoh"
 aliases = ["Kaypoh"]
 reaction_emojis = ["👀", "🤔", "😱", "🤩", "🔥", "😁"]
 polls = true
+busy_line = "Eh eh, one debate at a time lah, I still listening! Wait wait."
+refuse_line = "Aiyo, today I out of energy already, cannot debate. Tomorrow ah, I confirm come back."
 closed_line = "Aiyo, I also need rest lah! Kaypoh closing shop for today, tomorrow I come back and ask you all everything ah."
 
 [[characters]]
@@ -47,6 +50,8 @@ id = "auntie"
 name = "Auntie"
 aliases = ["Auntie", "Aunty"]
 reaction_emojis = ["👍", "❤", "🙏", "🥱", "😱", "🤔"]
+busy_line = "Wait lah, wait lah! Finish this one first, then we talk about the next."
+refuse_line = "Aiyo, auntie tired already. No more debate today, go drink water."
 closed_line = "Okay lah, stall closed already. Go home, go eat proper dinner, don't just drink coffee only. Tomorrow come again."
 
 [[characters]]
@@ -54,4 +59,6 @@ id = "ahlian"
 name = "Ah Lian"
 aliases = ["Ah Lian", "Ahlian"]
 reaction_emojis = ["💅", "🤡", "😭", "🤣", "🔥", "❤"]
+busy_line = "Babes, relax. One debate at a time, I can only roast one topic at once."
+refuse_line = "Not today babes, I am out of energy. Ask me again tomorrow."
 closed_line = "We're closed for today, babes. Even I need my beauty sleep. Tomorrow, don't be late."
