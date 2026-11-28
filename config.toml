@@ -27,6 +27,12 @@ news_feeds = [           # "/news" gossip: the relay fetches these RSS feeds (ne
     { name = "CNA", url = "https://www.channelnewsasia.com/rssfeeds/8395986" },
     { name = "Straits Times", url = "https://www.straitstimes.com/news/singapore/rss.xml" },
 ]
+ask_default = "Kaypoh"   # "/ask <question>": the local claude CLI searches the web; this character retells it
+ask_allowed_user_ids = [111111111] # only these Telegram user IDs may use /ask
+ask_per_day = 5          # across all groups; resets at local midnight
+ask_timeout_s = 90
+ask_model = "claude-sonnet-5-5"
+ask_run_as = ""          # optional macOS user to run the CLI as, e.g. "kopitiam-ask" (see README)
 memory = true            # characters keep notes about the humans, updated every memory_every human messages
 memory_every = 50        # per group; costs one call per character each time
 polls = true             # Kaypoh may end a reply with a poll marker; the relay posts it as a poll

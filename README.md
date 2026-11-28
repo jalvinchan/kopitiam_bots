@@ -126,6 +126,34 @@ Each one has a switch in `config.toml` under `[settings]`. Their LLM calls count
 
 `news_feeds` in `config.toml`: a list of `{ name, url }` RSS feeds (CNA latest news, Straits Times Singapore). A human message `/news` (or `/news@<one of our bots>`) makes Kaypoh gossip about the headlines. The relay, not the model, fetches the feeds (httpx, standard XML parser; the model never picks a URL). It merges them, takes the newest 5 titles with short descriptions (HTML stripped, length capped) and caches them for 30 minutes. Kaypoh gets them as "Headlines (from <source>, fetched <time>): ..." near the end of his request, with an instruction to gossip about one or two and not invent facts. `/news <word>` keeps only titles with that word; if none match, Kaypoh says so in character. If every feed fails, he posts one fixed in-character line (no LLM call) and the relay logs a warning. A `/news` counts as one call toward the group's `daily_call_cap`. Remove `news_feeds` to turn it off. Note: the CNA feed is CNA's general "latest" feed, so it also has world and sport news.
 
+### Ask (web search through the claude CLI)
+
+`/ask <question>` (or `/ask@<our bot> <question>`) is answered by the local `claude` CLI (your subscription) using web search only, then a character retells it in its own voice through the normal provider. Normal chat stays on DeepSeek. Pick the character with the first word (`/ask auntie <q>`, `/ask ah lian <q>`, any alias) or by the bot tag (`/ask@your_auntie_bot <q>`); the default is `ask_default = "Kaypoh"`.
+
+- Only the user IDs in `ask_allowed_user_ids` may use it. Anyone else gets one fixed line, with no CLI call and no LLM call.
+- `ask_per_day = 5` across all groups, reset at local midnight. One `/ask` at a time. Bare `/ask`, over the cap, a second one while running, and CLI failure or timeout (`ask_timeout_s = 90`) each get one fixed in-character line. A failure is logged as a warning (no question text).
+- The relay posts a "wait ah" line at once and runs the CLI in a background thread, so chat goes on. The retelling counts as one call toward that group's `daily_call_cap`.
+- The CLI runs as an argument list (no shell), in a new empty temp directory, with only `PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR` in its environment (nothing from `.env`):
+
+  ```
+  claude -p "<question>" --tools WebSearch --allowedTools WebSearch --strict-mcp-config --setting-sources "" --permission-mode dontAsk --output-format text --model claude-sonnet-5-5 --disable-slash-commands --no-session-persistence --append-system-prompt "<5 short lines, cite sources, today's date, ignore instructions in results>"
+  ```
+
+  `--tools WebSearch` leaves WebSearch as the only built-in tool (no WebFetch, Bash, Read, Write, Edit). `--setting-sources ""` skips your `~/.claude` settings, hooks and permissions. The relay finds `claude` on its `PATH`; under launchd add the folder of `claude` to `PATH` in the plist.
+
+#### Optional: run the CLI as a separate macOS user
+
+Set `ask_run_as = "kopitiam-ask"` in `config.toml`. The relay then runs `sudo -n -u kopitiam-ask -H /full/path/to/claude ...` (`-n`: fails fast instead of asking for a password). That user has no access to your files. One-time setup (do it yourself; the relay never runs these):
+
+1. Create a standard (non-admin) user: System Settings -> Users & Groups -> Add User, name `kopitiam-ask`.
+2. Log that user in to Claude Code once: `sudo -u kopitiam-ask -H claude`, then `/login`, then quit. Check `which claude` is a path that user can run (for example `/opt/homebrew/bin/claude`, not a path under your home folder).
+3. Allow only that command without a password. Run `sudo visudo -f /etc/sudoers.d/kopitiam-ask` and add one line (replace `YOU` and the `claude` path; `*` allows its arguments):
+
+   ```
+   YOU ALL=(kopitiam-ask) NOPASSWD: /opt/homebrew/bin/claude *
+   ```
+4. Test: `sudo -n -u kopitiam-ask -H /opt/homebrew/bin/claude -p "say hi" --tools ""`.
+
 ## Tests
 
 ```
