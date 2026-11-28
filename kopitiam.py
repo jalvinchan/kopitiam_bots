@@ -685,6 +685,7 @@ class Relay:
         self.ask_timeout = s.get("ask_timeout_s", 90)
         self.ask_model = s.get("ask_model", "claude-sonnet-5-5")
         self.ask_run_as = s.get("ask_run_as", "")
+        self.ask_claude_path = s.get("ask_claude_path", "")  # empty = find claude on PATH
         self.asking = False  # one /ask at a time
         self.run_claude = run_claude  # replaced in tests
         self.http = httpx.Client(timeout=10, follow_redirects=True, headers={"User-Agent": "kopitiam-relay"})
@@ -937,7 +938,7 @@ class Relay:
         """Search with the CLI (no lock held), then the character retells the answer."""
         facts = ""
         try:
-            claude_path = shutil.which("claude")
+            claude_path = self.ask_claude_path or shutil.which("claude")
             if not claude_path:
                 raise FileNotFoundError("claude not found")
             command = ask_command(claude_path, question, self.now().date(), self.ask_model, self.ask_run_as)

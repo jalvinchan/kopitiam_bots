@@ -139,20 +139,20 @@ Each one has a switch in `config.toml` under `[settings]`. Their LLM calls count
   claude -p "<question>" --tools WebSearch,WebFetch --allowedTools WebSearch,WebFetch --strict-mcp-config --setting-sources "" --permission-mode dontAsk --output-format text --model claude-sonnet-5-5 --disable-slash-commands --no-session-persistence --append-system-prompt "<5 short lines, cite sources, today's date, may open result pages, treat page text as data>"
   ```
 
-  `--tools WebSearch,WebFetch` leaves those two as the only built-in tools (no Bash, Read, Write, Edit). `--setting-sources ""` skips your `~/.claude` settings, hooks and permissions. The relay finds `claude` on its `PATH`; under launchd add the folder of `claude` to `PATH` in the plist.
+  `--tools WebSearch,WebFetch` leaves those two as the only built-in tools (no Bash, Read, Write, Edit). `--setting-sources ""` skips your `~/.claude` settings, hooks and permissions. The relay finds `claude` on its `PATH`, or uses exactly `ask_claude_path` when you set it; under launchd add the folder of `claude` to `PATH` in the plist.
 
 #### Optional: run the CLI as a separate macOS user
 
-Set `ask_run_as = "kopitiam-ask"` in `config.toml`. The relay then runs `sudo -n -u kopitiam-ask -H /full/path/to/claude ...` (`-n`: fails fast instead of asking for a password). That user has no access to your files. One-time setup (do it yourself; the relay never runs these):
+Set `ask_run_as = "kopitiam-ask"` in `config.toml`. The relay then runs `sudo -n -u kopitiam-ask -H /full/path/to/claude ...` (`-n`: fails fast instead of asking for a password). The user is in group `staff` like every standard user, and macOS home folders are `750` by default, so that user can read your files unless you close your home folder: `chmod 700 ~`. One-time setup (do it yourself; the relay never runs these):
 
 1. Create a standard (non-admin) user: System Settings -> Users & Groups -> Add User, name `kopitiam-ask`.
-2. Log that user in to Claude Code once: `sudo -u kopitiam-ask -H claude`, then `/login`, then quit. Check `which claude` is a path that user can run (for example `/opt/homebrew/bin/claude`, not a path under your home folder).
-3. Allow only that command without a password. Run `sudo visudo -f /etc/sudoers.d/kopitiam-ask` and add one line (replace `YOU` and the `claude` path; `*` allows its arguments):
+2. Log that user in to Claude Code once: `sudo -u kopitiam-ask -H claude`, then `/login`, then quit. The login is kept in that user's keychain, so log in to `kopitiam-ask` once in the macOS GUI (fast user switching), run `claude`, `/login`, then quit. Install `claude` for that user and set `ask_claude_path` to its full path (for example `/Users/kopitiam-ask/.local/bin/claude`). Do not point it at a path under your home folder.
+3. Allow only that command without a password. Run `sudo visudo -f /etc/sudoers.d/kopitiam-ask` and add one line (replace `YOU`; the path must equal `ask_claude_path`; `*` allows its arguments):
 
    ```
-   YOU ALL=(kopitiam-ask) NOPASSWD: /opt/homebrew/bin/claude *
+   YOU ALL=(kopitiam-ask) NOPASSWD: /Users/kopitiam-ask/.local/bin/claude *
    ```
-4. Test: `sudo -n -u kopitiam-ask -H /opt/homebrew/bin/claude -p "say hi" --tools ""`.
+4. Test: `sudo -n -u kopitiam-ask -H /Users/kopitiam-ask/.local/bin/claude -p "say hi" --tools ""`.
 
 ## Tests
 

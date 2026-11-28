@@ -32,7 +32,8 @@ ask_allowed_user_ids = [111111111] # only these Telegram user IDs may use /ask
 ask_per_day = 5          # across all groups; resets at local midnight
 ask_timeout_s = 90
 ask_model = "claude-sonnet-5-5"
-ask_run_as = ""          # optional macOS user to run the CLI as, e.g. "kopitiam-ask" (see README)
+ask_run_as = "kopitiam-ask" # optional macOS user to run the CLI as (see README); "" = run as the relay user
+ask_claude_path = "/Users/kopitiam-ask/.local/bin/claude" # exact claude path; "" = find "claude" on PATH
 memory = true            # characters keep notes about the humans, updated every memory_every human messages
 memory_every = 50        # per group; costs one call per character each time
 memory_buffer_max = 200  # chat lines kept per group for the next notes update; oldest dropped beyond this

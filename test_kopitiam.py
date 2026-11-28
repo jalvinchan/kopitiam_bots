@@ -1152,3 +1152,15 @@ def test_ask_run_as_is_passed_on(monkeypatch):
     threads[0][0](*threads[0][1])
     command, _, shared = runs[0]
     assert command[:5] == ["sudo", "-n", "-u", "kopitiam-ask", "-H"] and shared is True
+
+
+def test_ask_uses_claude_path_from_config_else_which(monkeypatch):
+    monkeypatch.setattr("kopitiam.shutil.which", lambda name: "/found/claude")
+    relay, _, _, runs, threads = ask_relay(monkeypatch)
+    relay.handle_update(debate_update(1, "/ask who"), K)
+    threads[0][0](*threads[0][1])
+    assert runs[0][0][0] == "/found/claude"
+    relay, _, _, runs, threads = ask_relay(monkeypatch, ask_claude_path="/Users/kopitiam-ask/.local/bin/claude", ask_run_as="kopitiam-ask")
+    relay.handle_update(debate_update(1, "/ask who"), K)
+    threads[0][0](*threads[0][1])
+    assert runs[0][0][:6] == ["sudo", "-n", "-u", "kopitiam-ask", "-H", "/Users/kopitiam-ask/.local/bin/claude"]
