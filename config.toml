@@ -35,6 +35,7 @@ ask_model = "claude-sonnet-5-5"
 ask_run_as = ""          # optional macOS user to run the CLI as, e.g. "kopitiam-ask" (see README)
 memory = true            # characters keep notes about the humans, updated every memory_every human messages
 memory_every = 50        # per group; costs one call per character each time
+memory_buffer_max = 200  # chat lines kept per group for the next notes update; oldest dropped beyond this
 polls = true             # Kaypoh may end a reply with a poll marker; the relay posts it as a poll
 polls_per_day = 2        # per group
 daily_events = true      # each character gets one line from events/<id>.txt per day ("Today for you: ...")

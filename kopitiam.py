@@ -399,27 +399,40 @@ def run_chain(direct, bots, respond, max_chain):
 
 
 class History:
-    """Last `size` messages per chat, as (speaker, text)."""
+    """Last `size` messages per chat, as (speaker, text).
 
-    def __init__(self, size=30, max_line=500):
+    A second buffer per chat holds every line since the last notes update, at most `buffer_max`
+    (oldest dropped). It shares the line lists with `chats`, so a later speaker label change shows in both."""
+
+    def __init__(self, size=30, max_line=500, buffer_max=200):
         self.size = size
         self.max_line = max_line
+        self.buffer_max = buffer_max
         self.chats = {}
+        self.buffers = {}
 
     def add(self, chat_id, speaker, text):
         lines = self.chats.setdefault(chat_id, deque(maxlen=self.size))
         line = [speaker, text[: self.max_line]]
         lines.append(line)
+        self.buffers.setdefault(chat_id, deque(maxlen=self.buffer_max)).append(line)
         return line  # callers may change the speaker label later
 
     def render(self, chat_id):
         return "\n".join(f"{who}: {text}" for who, text in self.chats.get(chat_id, ()))
+
+    def render_buffer(self, chat_id):
+        return "\n".join(f"{who}: {text}" for who, text in self.buffers.get(chat_id, ()))
+
+    def clear_buffer(self, chat_id):
+        self.buffers.pop(chat_id, None)
 
 
 def save_state(path, history, members, notes=None, counts=None):
     """Write history, members, notes and message counts to `path` via a temp file, so a crash cannot leave a half-written file."""
     state = {
         "history": {str(chat): list(lines) for chat, lines in history.chats.items()},
+        "buffer": {str(chat): list(lines) for chat, lines in history.buffers.items()},
         "members": {str(chat): names for chat, names in members.items()},
         "notes": {str(chat): by_bot for chat, by_bot in (notes or {}).items()},
         "counts": {str(chat): n for chat, n in (counts or {}).items()},
@@ -437,6 +450,10 @@ def load_state(path, history, members, notes=None, counts=None):
             int(chat): deque(([who, text] for who, text in lines), maxlen=history.size)
             for chat, lines in state["history"].items()
         }
+        loaded_buffers = {
+            int(chat): deque(([who, text] for who, text in lines), maxlen=history.buffer_max)
+            for chat, lines in state.get("buffer", {}).items()
+        }
         loaded_members = {
             int(chat): {str(uid): str(name) for uid, name in names.items()}
             for chat, names in state["members"].items()
@@ -453,6 +470,7 @@ def load_state(path, history, members, notes=None, counts=None):
         log.warning("Cannot read %s (%s): starting with empty history", Path(path).name, type(e).__name__)
         return
     history.chats.update(loaded_history)
+    history.buffers.update(loaded_buffers)
     members.update(loaded_members)
     if notes is not None:
         notes.update(loaded_notes)
@@ -693,7 +711,7 @@ class Relay:
 
             self.llm = anthropic.Anthropic(api_key=api_key, timeout=60)
             self.complete = self.complete_claude
-        self.history = History(s["history_size"])
+        self.history = History(s["history_size"], buffer_max=s.get("memory_buffer_max", 200))
         self.members = {}  # chat id -> {user id: first name} of humans who have spoken
         self.notes = {}  # chat id -> {bot id: [note lines about the humans]}
         self.counts = {}  # chat id -> human messages seen
@@ -1013,15 +1031,19 @@ class Relay:
             self.update_notes(chat_id)
 
     def update_notes(self, chat_id):
-        """One LLM call per character: rewrite its notes about the humans. Needs a free call for each."""
+        """One LLM call per character: rewrite its notes from every chat line since the last update.
+        Needs a free call for each. The buffer is cleared only if no character was skipped by the daily
+        cap and at least one call succeeded; otherwise it is kept for the next update."""
+        succeeded, skipped = 0, False
         for bot in self.bots:
             if self.budget.remaining(chat_id) < 1:
-                return
+                skipped = True
+                break
             self.budget.take_call(chat_id)
             old = self.notes.get(chat_id, {}).get(bot.id, [])
             prompt = (
-                "Group chat so far (newest last):\n"
-                f"{self.history.render(chat_id)}\n\n"
+                "Group chat since your last notes update (newest last):\n"
+                f"{self.history.render_buffer(chat_id)}\n\n"
                 f"{members_line(self.members.get(chat_id, {}))}"
                 f"{notes_line(old) or 'You have no notes about people yet.' + chr(10)}\n"
                 f"Update your notes about the human friends in this group, as {bot.name}. "
@@ -1036,9 +1058,12 @@ class Relay:
             except Exception as e:
                 log.warning("%s notes error: %s", bot.name, type(e).__name__)
                 continue
+            succeeded += 1
             if lines:
                 self.notes.setdefault(chat_id, {})[bot.id] = lines
                 log.info("Chat %s | %s updated its notes (%d lines)", chat_id, bot.name, len(lines))
+        if succeeded and not skipped:
+            self.history.clear_buffer(chat_id)
         self.save()
 
     def poll_allowed(self, bot, chat_id):

@@ -739,6 +739,63 @@ def test_notes_update_every_n_human_messages_and_reach_the_request(monkeypatch):
     assert relay.counts[-1] == 3
 
 
+def test_buffer_fills_with_human_and_bot_lines_and_feeds_notes(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None}, memory=True, memory_every=40)
+    relay.history.add(-1, "Ali", "old line")
+    relay.history.add(-1, "Auntie", "bot line")
+    assert relay.history.render_buffer(-1) == "Ali: old line\nAuntie: bot line"
+    prompts = []
+    relay.complete = lambda model, system, prompt: prompts.append(prompt) or "- x"
+    for i in range(35):  # more than history_size: the buffer still has every line
+        relay.history.add(-1, "Ali", f"line {i}")
+    relay.update_notes(-1)
+    assert "Ali: old line\nAuntie: bot line\nAli: line 0" in prompts[0] and "Ali: line 34" in prompts[0]
+    assert relay.history.render_buffer(-1) == ""  # cleared after all characters updated
+
+
+def test_buffer_cap_drops_oldest():
+    h = History(size=30, buffer_max=3)
+    for i in range(5):
+        h.add(-1, "Ali", f"line {i}")
+    assert h.render_buffer(-1) == "Ali: line 2\nAli: line 3\nAli: line 4"
+
+
+def test_buffer_kept_when_every_call_fails(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
+
+    def boom(*a):
+        raise RuntimeError("down")
+
+    relay.complete = boom
+    relay.history.add(-1, "Ali", "hello")
+    relay.update_notes(-1)
+    assert relay.history.render_buffer(-1) == "Ali: hello"
+
+
+def test_buffer_kept_when_cap_skips_a_character(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
+    relay.complete = lambda *a: "- x"
+    relay.budget.calls[-1] = relay.budget.daily_cap - 1  # one call left, two characters skipped
+    relay.history.add(-1, "Ali", "hello")
+    relay.update_notes(-1)
+    assert relay.history.render_buffer(-1) == "Ali: hello"
+
+
+def test_buffer_state_round_trip_and_old_state_file(tmp_path):
+    path = tmp_path / "state.json"
+    h = History(size=2, buffer_max=5)
+    for i in range(4):
+        h.add(-1, "Ali", f"line {i}")
+    save_state(path, h, {})
+    h2 = History(size=2, buffer_max=5)
+    load_state(path, h2, {})
+    assert h2.render_buffer(-1) == h.render_buffer(-1) == "Ali: line 0\nAli: line 1\nAli: line 2\nAli: line 3"
+    path.write_text('{"history": {}, "members": {}}')  # state from before the buffer existed
+    h3 = History()
+    load_state(path, h3, {})
+    assert h3.buffers == {}
+
+
 def test_notes_update_skipped_when_off_or_cap_short(monkeypatch):
     relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None}, memory=False, memory_every=1)
     relay.complete = lambda *a: "- x"
