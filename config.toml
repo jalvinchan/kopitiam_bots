@@ -70,7 +70,7 @@ reaction_emojis = ["👍", "❤", "🙏", "🥱"]
 text_emojis = []
 busy_line = "Wait lah, finish this one first. One debate at a time."
 refuse_line = "Aiyo, not enough energy left today for a debate. Tomorrow come, we fight properly."
-closed_line = "Stall closed already for today. Go eat proper dinner, tomorrow come again."
+closed_line = "Stall closed already for today. Go eat something proper, tomorrow come again."
 rate_limit_line = "Slowly lah, Auntie only got two hands."   # said once when this user types over user_msgs_per_min; then reactions only
 failed_line = "Aiyo, Auntie phone hang again. Say one more time?"
 
@@ -80,6 +80,6 @@ name = "Ah Lian"
 aliases = ["Ah Lian", "Ahlian"]
 reaction_emojis = ["💅", "🤡", "😭", "🤣", "🔥"]
 text_emojis = ["💅", "🙄", "😌", "✨"]
-closed_line = "Closed for today, babes. Beauty sleep. Tomorrow 💅"
+closed_line = "Closed for today, babes. Me time now. Tomorrow 💅"
 rate_limit_line = "Chill, babes. One at a time 💅"   # said once when this user types over user_msgs_per_min; then reactions only
 failed_line = "Wait, my phone died for a sec. Again?"
