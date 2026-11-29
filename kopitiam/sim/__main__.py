@@ -86,7 +86,7 @@ class Sim:
         self.relay.register_commands()
         for bot in self.relay.bots:
             for scope, commands in self.relay.api[bot.id].menus:
-                scopes.append((bot.name, "default" if scope == "default" else "owner", commands))
+                scopes.append((bot.name, scope, commands))
         for line in format_menu(scopes):
             self.say(line)
 

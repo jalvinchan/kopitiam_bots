@@ -119,3 +119,17 @@ def test_build_relay_keeps_only_llm_settings_from_local_config(tmp_path, monkeyp
     assert relay.ask_allowed == {FAKE_USERS[ASK_USER]}
     assert relay.ask_run_as == ""  # not copied from the local file
     assert relay.max_tokens == 123  # LLM settings are
+
+
+def test_sim_menu_shows_the_list_on_kaypohs_bot_only(monkeypatch):
+    from kopitiam.sim.__main__ import Sim
+    relay, _ = make_relay(monkeypatch, {}, allowed_chat_ids=[SIM_CHAT_ID], news_feeds=[{"name": "N", "url": "u"}])
+    relay.kaypoh = K
+    out = io.StringIO()
+    relay.api = {b.id: FakeTelegram(b, Board(out)) for b in BOTS}
+    sim = Sim.__new__(Sim)
+    sim.relay, sim.board = relay, Board(out)
+    sim.menu()
+    text = out.getvalue()
+    assert text.count("/news - ") == 1 and "Kaypoh menu for everyone: /news, /debate, /ask" in text
+    assert "Auntie menu for everyone: (none)" in text and "Ah Lian menu for everyone: (none)" in text
