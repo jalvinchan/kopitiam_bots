@@ -408,3 +408,10 @@ def test_cap_runs_out_inside_one_message_the_second_named_character_gives_a_sign
     relay.complete = lambda model, system, prompt: "hi there"
     say(relay, 1, "Kaypoh and Ah Lian, hello")
     assert [(n, p["text"]) for n, m, p in calls if m == "sendMessage"] == [("Kaypoh", "hi there"), ("Ah Lian", "ahlian closed")]
+
+
+def test_unaddressed_jump_in_that_fails_stays_silent(monkeypatch):
+    relay, calls = debate_relay(monkeypatch, jump_in_chance=1.0)
+    relay.generate = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down"))
+    say(relay, 1, "nobody named here")
+    assert calls == []
