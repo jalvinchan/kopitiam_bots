@@ -395,3 +395,9 @@ def test_prompt_has_names_not_handles_and_the_local_time(monkeypatch):
     system, prompt = seen[0]
     assert "@" not in system and "Auntie" in system and "Ah Lian" in system
     assert "Sun 29 Nov 2026, 10.22pm" in prompt
+
+
+def test_closed_name_plus_all_gives_the_sign_from_the_named_character(monkeypatch):
+    relay, calls = closed_relay(monkeypatch, group_aliases=["all", "yall"])
+    say(relay, 1, "Ah Lian and all, hello")
+    assert [(n, p["text"]) for n, m, p in calls if m == "sendMessage"] == [("Ah Lian", "ahlian closed")]

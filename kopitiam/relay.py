@@ -18,7 +18,7 @@ from .news import NewsMixin, parse_news
 from .config import STATE_PATH
 from .llm import LlmMixin
 from .routing import (
-    Budget, ClosedNotices, DailyCounter, has_word, message_key, opener_instruction, parse_active_hours,
+    Budget, ClosedNotices, DailyCounter, message_key, opener_instruction, parse_active_hours,
     decide_responders, pick_reaction, reply_reason, run_chain, should_open,
 )
 from .state import History, MemoryMixin, load_state, save_state
@@ -187,7 +187,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
             if decision.kind == "jump":
                 self.last_jump_in[chat_id] = direct[0].id
             if closed:  # no jump-ins, openers or random reactions; only a sign of life for who was addressed
-                if has_word(msg["text"], self.group_aliases):
+                if decision.kind == "group":
                     direct = [self.auntie]
                 record["direct"] = {b.name for b in direct}
                 self.show_closed(record, chat_id, direct)
