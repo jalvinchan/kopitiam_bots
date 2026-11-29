@@ -211,3 +211,11 @@ def test_ask_failed_line_skipped_when_budget_closed(monkeypatch):
     threads[0][0](*threads[0][1])
     assert [t for _, t in texts(calls)][1:] == ["we closed lah"]  # closed line only, no failed line
 
+
+
+def test_ask_instruction_tells_the_character_to_say_so_briefly_when_facts_have_no_answer():
+    from kopitiam.ask import ask_instruction
+
+    text = ask_instruction("some facts")
+    assert "do not answer the question, say so in one short line, in character" in text
+    assert "no errors, status codes, pages or sites" in text
