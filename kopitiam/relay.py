@@ -103,6 +103,12 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
     def now(self):
         return self.clock(ZoneInfo(self.timezone))
 
+    def message_time(self, msg):
+        """Telegram send time of `msg` in the group's time zone (now, if the message has no date)."""
+        if not msg.get("date"):
+            return self.now()
+        return datetime.fromtimestamp(msg["date"], ZoneInfo(self.timezone))
+
     # -- polling -----------------------------------------------------------
 
     def poll(self, bot):
@@ -162,7 +168,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
             record["name"] = name
             self.last_activity[chat_id] = self.now()
             self.members.setdefault(chat_id, {})[str(sender.get("id"))] = name
-            record["line"] = self.history.add(chat_id, reply_label(name, quoted, self.bots), msg["text"])
+            record["line"] = self.history.add(chat_id, reply_label(name, quoted, self.bots), msg["text"], self.message_time(msg))
             self.counts[chat_id] = self.counts.get(chat_id, 0) + 1
             self.save()
             log.info("Chat %s | %s: %r", chat_id, name, msg["text"])
@@ -333,7 +339,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
                 self.say_fixed(bot, chat_id, bot.failed_line)
             return None
         self.send(bot, chat_id, text)
-        self.history.add(chat_id, bot.name, text)
+        self.history.add(chat_id, bot.name, text, self.now())
         self.last_activity[chat_id] = self.now()
         self.save()
         return text
@@ -387,7 +393,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
     def say_fixed(self, bot, chat_id, text):
         """Post a ready-made line (no LLM call) and keep it in the history."""
         self.send(bot, chat_id, text)
-        self.history.add(chat_id, bot.name, text)
+        self.history.add(chat_id, bot.name, text, self.now())
         self.save()
 
     def send(self, bot, chat_id, text):

@@ -1,6 +1,8 @@
 """Tests for kopitiam: state. No network."""
 
+from datetime import datetime
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 from kopitiam.state import History, save_state, load_state, members_line, parse_notes, notes_line
 from helpers import A, BOTS, make_relay, human_update
 
@@ -22,6 +24,43 @@ def test_history_truncates_long_lines():
     h = History(size=3, max_line=5)
     h.add(-1, "Sam", "abcdefghij")
     assert h.render(-1) == "Sam: abcde"
+
+
+SUN = datetime(2026, 11, 29, 14, 5, tzinfo=ZoneInfo("Asia/Singapore"))
+
+
+def test_history_line_with_time_renders_time_prefix():
+    h = History()
+    line = h.add(-1, "Sam", "going Yunnan", SUN)
+    assert line == ["Sam", "going Yunnan", "Sun 29 Nov 14:05"]
+    line[0] = "Sam (replying to Lee)"  # callers change the label later
+    assert h.render(-1) == "[Sun 29 Nov 14:05] Sam (replying to Lee): going Yunnan"
+    assert h.render_buffer(-1) == h.render(-1)
+
+
+def test_history_day_has_no_leading_zero():
+    h = History()
+    h.add(-1, "Sam", "hi", SUN.replace(day=5, month=12, hour=9))
+    assert h.render(-1) == "[Sat 5 Dec 09:05] Sam: hi"
+
+
+def test_load_state_accepts_old_two_item_lines(tmp_path):
+    path = tmp_path / "state.json"
+    path.write_text('{"history": {"-1": [["Sam", "old line"], ["Lee", "new line", "Sun 29 Nov 14:05"]]}, '
+                    '"buffer": {"-1": [["Sam", "old line"]]}, "members": {}}')
+    h = History()
+    load_state(path, h, {})
+    assert h.render(-1) == "Sam: old line\n[Sun 29 Nov 14:05] Lee: new line"
+    assert h.render_buffer(-1) == "Sam: old line"
+
+
+def test_timed_lines_survive_save_and_load(tmp_path):
+    h = History()
+    h.add(-1, "Sam", "hello", SUN)
+    save_state(tmp_path / "s.json", h, {})
+    h2 = History()
+    load_state(tmp_path / "s.json", h2, {})
+    assert h2.render(-1) == "[Sun 29 Nov 14:05] Sam: hello"
 
 
 # --- members and saved state ---
@@ -206,3 +245,13 @@ def test_notes_update_asks_for_more_tokens_than_a_chat_reply(monkeypatch):
     relay.history.add(-1, "Ali", "hello")
     relay.update_notes(-1)
     assert seen and all(t is not None and t > relay.max_tokens for t in seen)
+
+
+def test_notes_prompt_asks_for_dates_on_new_facts(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {})
+    prompts = []
+    relay.complete = lambda model, system, prompt, max_tokens=None: prompts.append(prompt) or "Sam going Yunnan (said 29 Nov)"
+    relay.history.add(-1, "Sam", "going Yunnan", SUN)
+    relay.update_notes(-1)
+    assert "[Sun 29 Nov 14:05] Sam: going Yunnan" in prompts[0]
+    assert "(said 29 Nov)" in prompts[0] and "Keep the dates" in prompts[0]

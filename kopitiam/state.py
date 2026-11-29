@@ -12,8 +12,25 @@ log = logging.getLogger("kopitiam")
 NOTES_MAX_TOKENS = 1200  # thirty note lines; replies are capped lower by max_tokens in config.toml
 
 
+def time_label(when):
+    """'Sun 29 Nov 14:05'"""
+    return f"{when:%a} {when.day} {when:%b %H:%M}"
+
+
+def render_line(line):
+    """'[Sun 29 Nov 14:05] fy: text', or 'fy: text' for a line without time."""
+    who, text, *when = line
+    return f"[{when[0]}] {who}: {text}" if when else f"{who}: {text}"
+
+
+def load_lines(lines):
+    """Lines from state.json: [speaker, text] (old) or [speaker, text, time]."""
+    return ([str(item) for item in line] for line in lines if len(line) in (2, 3))
+
+
 class History:
-    """Last `size` messages per chat, as (speaker, text).
+    """Last `size` messages per chat, as [speaker, text, time]. `time` is a label like 'Sun 29 Nov 14:05'.
+    Lines saved before times existed have two items and show no time.
 
     A second buffer per chat holds every line since the last notes update, at most `buffer_max`
     (oldest dropped). It shares the line lists with `chats`, so a later speaker label change shows in both."""
@@ -25,18 +42,19 @@ class History:
         self.chats = {}
         self.buffers = {}
 
-    def add(self, chat_id, speaker, text):
+    def add(self, chat_id, speaker, text, when=None):
+        """`when` is a datetime in the group's time zone; without it the line has no time."""
         lines = self.chats.setdefault(chat_id, deque(maxlen=self.size))
-        line = [speaker, text[: self.max_line]]
+        line = [speaker, text[: self.max_line]] + ([time_label(when)] if when else [])
         lines.append(line)
         self.buffers.setdefault(chat_id, deque(maxlen=self.buffer_max)).append(line)
         return line  # callers may change the speaker label later
 
     def render(self, chat_id):
-        return "\n".join(f"{who}: {text}" for who, text in self.chats.get(chat_id, ()))
+        return "\n".join(render_line(line) for line in self.chats.get(chat_id, ()))
 
     def render_buffer(self, chat_id):
-        return "\n".join(f"{who}: {text}" for who, text in self.buffers.get(chat_id, ()))
+        return "\n".join(render_line(line) for line in self.buffers.get(chat_id, ()))
 
     def clear_buffer(self, chat_id):
         self.buffers.pop(chat_id, None)
@@ -61,11 +79,11 @@ def load_state(path, history, members, notes=None, counts=None):
     try:
         state = json.loads(Path(path).read_text(encoding="utf-8"))
         loaded_history = {
-            int(chat): deque(([who, text] for who, text in lines), maxlen=history.size)
+            int(chat): deque(load_lines(lines), maxlen=history.size)
             for chat, lines in state["history"].items()
         }
         loaded_buffers = {
-            int(chat): deque(([who, text] for who, text in lines), maxlen=history.buffer_max)
+            int(chat): deque(load_lines(lines), maxlen=history.buffer_max)
             for chat, lines in state.get("buffer", {}).items()
         }
         loaded_members = {
@@ -134,6 +152,8 @@ class MemoryMixin:
                 f"Update your notes about the human friends in this group, as {bot.name}. "
                 f"Write at most {self.memory_max_lines} short lines, one fact per line, in your own voice. "
                 "Use only facts that people said in the chat; never guess. "
+                "End each NEW fact with the date it was said, taken from the chat line time, "
+                "like: fy going Yunnan (said 29 Nov). Keep the dates on the notes you keep. "
                 f"Drop old or unimportant notes to stay within {self.memory_max_lines} lines. "
                 "Never note anything sensitive: health, home address, or money details. "
                 "Reply with the note lines only."
