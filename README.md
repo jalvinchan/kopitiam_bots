@@ -70,6 +70,8 @@ Type lines on stdin; replies print on stdout (so a script or agent can pipe line
 
 It uses fake users and a fake group id, ignores `allowed_chat_ids` and `ask_allowed_user_ids` from `config.local.toml`, never calls Telegram, and keeps its own state and log in `sim/` (gitignored), never `data/` or `logs/`.
 
+Sim `/ask` and replies use real LLM and claude usage.
+
 ## Keep it running
 
 Simple: `caffeinate -i .venv/bin/python -m kopitiam` (stops when the terminal closes or you log out).
