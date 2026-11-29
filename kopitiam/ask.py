@@ -14,7 +14,7 @@ log = logging.getLogger("kopitiam")
 # -- ask (web search through the local claude CLI) -------------------------
 
 ASK_HINT = "Ask what? Type like this: /ask who won the football last night"
-ASK_NOT_ALLOWED_LINE = "Wah, /ask only {boss} can use leh. Ask {boss} to ask for you lah."  # {boss} = boss_name in config
+ASK_NOT_ALLOWED_LINE = "Wah, /ask only {boss} can use leh. Ask {boss} to ask for you lah."  # {boss} = the boss's Telegram first name
 ASK_BUSY_LINE = "Wait ah, still digging the last one. One by one."
 ASK_CAP_LINE = "Today already ask 5 times, my sources all tired. Tomorrow ah."
 ASK_FAILED_LINE = "Aiyo, I dig until nothing leh. Try again later ah."
@@ -99,7 +99,7 @@ class AskMixin:
         """Called with the lock held. Kaypoh posts one fixed line, or starts the search in its own thread."""
         kaypoh = self.kaypoh
         if user_id not in self.ask_allowed:  # checked first, so a bare /ask from anyone else is refused at once
-            self.say_fixed(kaypoh, chat_id, ASK_NOT_ALLOWED_LINE.format(boss=self.boss_name))
+            self.say_fixed(kaypoh, chat_id, ASK_NOT_ALLOWED_LINE.format(boss=self.boss_name(chat_id)))
         elif not question:
             self.say_fixed(kaypoh, chat_id, ASK_HINT)
         elif self.budget.is_closed(chat_id):

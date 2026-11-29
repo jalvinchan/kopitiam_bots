@@ -87,11 +87,11 @@ def test_only_kaypoh_answers_ask_whatever_name_or_handle_is_typed(monkeypatch):
 
 
 def test_ask_other_user_is_refused_without_cli_or_llm(monkeypatch):
-    relay, calls, prompts, runs, threads = ask_relay(monkeypatch, boss_name="Boss")
+    relay, calls, prompts, runs, threads = ask_relay(monkeypatch)
     u = debate_update(1, "/ask who")
     u["message"]["from"]["id"] = 99
     relay.handle_update(u, K)
-    assert texts(calls) == [("Kaypoh", "Wah, /ask only Boss can use leh. Ask Boss to ask for you lah.")]
+    assert texts(calls) == [("Kaypoh", "Wah, /ask only boss can use leh. Ask boss to ask for you lah.")]  # lookup failed: fallback
     assert not threads and not runs and not prompts
     assert relay.ask_counts.get("all") == 0
 
@@ -164,7 +164,7 @@ def test_ask_wait_lines_and_fixed_lines_are_kaypohs_only():
     assert "ask_wait_lines" not in chars["auntie"] and "ask_wait_lines" not in chars["ahlian"]
     assert all("busy_line" not in chars[k] and "refuse_line" not in chars[k] for k in ("kaypoh", "ahlian"))
     assert chars["auntie"]["busy_line"] and chars["auntie"]["refuse_line"]
-    assert config["settings"]["boss_name"] == "Boss"  # a placeholder; the real name lives in config.local.toml
+    assert "boss_name" not in config["settings"]
 
 
 def test_fixed_lines_use_spec_text():
@@ -177,12 +177,42 @@ def test_fixed_lines_use_spec_text():
     assert NEWS_NO_MATCH_LINE.format(word="x") == 'Nothing about "x" in the news today leh. Try another word?'
 
 
-def test_not_allowed_line_names_the_boss_from_config(monkeypatch):
-    relay, calls, *_ = ask_relay(monkeypatch, boss_name="Alex")
-    u = debate_update(1, "/ask who")
+def refused(relay, i=1):
+    u = debate_update(i, "/ask who")
     u["message"]["from"]["id"] = 99
     relay.handle_update(u, K)
-    assert texts(calls) == [("Kaypoh", "Wah, /ask only Alex can use leh. Ask Alex to ask for you lah.")]
+
+
+def test_not_allowed_line_names_the_boss_from_get_chat_member_and_caches_it(monkeypatch):
+    relay, *_ = ask_relay(monkeypatch, ask_allowed_user_ids=[5])
+    log = []
+
+    def call(method, **p):
+        log.append((method, p.get("text")))
+        return {"user": {"id": 5, "first_name": "Alex", "username": "alex_handle"}}
+
+    relay.api["kaypoh"] = SimpleNamespace(call=call)
+    refused(relay, 1)
+    refused(relay, 2)
+    line = "Wah, /ask only Alex can use leh. Ask Alex to ask for you lah."
+    assert log == [("getChatMember", None), ("sendMessage", line), ("sendMessage", line)]  # one lookup only
+
+
+def test_boss_first_name_is_learned_from_the_boss_own_message(monkeypatch):
+    relay, calls, *_ = ask_relay(monkeypatch, ask_allowed_user_ids=[5])
+    relay.api["kaypoh"] = SimpleNamespace(call=lambda *a, **k: pytest.fail("no lookup needed"))
+    boss = debate_update(1, "hello")
+    boss["message"]["from"] = {"id": 5, "is_bot": False, "first_name": "Alex", "username": "alex_handle"}
+    relay.handle_update(boss, K)
+    assert relay.boss_name(-1) == "Alex"
+
+
+def test_boss_name_falls_back_to_boss_when_unknown(monkeypatch):
+    relay, *_ = ask_relay(monkeypatch, ask_allowed_user_ids=[5])
+    relay.api["kaypoh"] = SimpleNamespace(call=lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no")))
+    assert relay.boss_name(-1) == "boss"
+    relay.api["kaypoh"] = SimpleNamespace(call=lambda *a, **k: {"user": {"id": 5}})  # no first name
+    assert relay.boss_name(-1) == "boss"
 
 
 def test_bare_ask_from_a_non_boss_gets_the_not_allowed_line(monkeypatch):
@@ -190,7 +220,7 @@ def test_bare_ask_from_a_non_boss_gets_the_not_allowed_line(monkeypatch):
     u = debate_update(1, "/ask")
     u["message"]["from"]["id"] = 99
     relay.handle_update(u, K)
-    assert texts(calls) == [("Kaypoh", ASK_NOT_ALLOWED_LINE.format(boss=relay.boss_name))]
+    assert texts(calls) == [("Kaypoh", ASK_NOT_ALLOWED_LINE.format(boss="boss"))]
 
 
 

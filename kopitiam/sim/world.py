@@ -59,6 +59,11 @@ class FakeTelegram:
         elif method == "setMessageReaction":
             emoji = params["reaction"][0]["emoji"]
             self.board.show(f"      ({self.bot.name} reacts {emoji} to [{params['message_id']}])")
+        elif method == "getChatMember":
+            name = next((n for n, i in FAKE_USERS.items() if i == params["user_id"]), None)
+            if name is None:
+                raise RuntimeError("unknown fake user")
+            return {"status": "member", "user": {"id": params["user_id"], "first_name": name}}
         elif method == "setMyCommands":
             self.menus.append((params["scope"]["type"], params["commands"]))
         return True

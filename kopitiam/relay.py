@@ -45,7 +45,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         self.news_feeds = s.get("news_feeds", [])  # [{name, url}]; only the config picks URLs
         self.news_cache = None  # (fetched at, items)
         self.ask_allowed = set(s.get("ask_allowed_user_ids", []))
-        self.boss_name = s.get("boss_name", "the boss")  # named in the "only the boss can /ask" line
+        self.boss_names = {}  # ask-allowed user id -> Telegram first name (never the @username)
         self.ask_per_day = s.get("ask_per_day", 5)
         self.ask_timeout = s.get("ask_timeout_s", 90)
         self.ask_model = s.get("ask_model", "claude-sonnet-5-5")
@@ -152,6 +152,8 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
             if not self.budget.allow_user(sender.get("id")):
                 log.info("Rate limit hit for user %s", sender.get("id"))
                 return
+            if sender.get("id") in self.ask_allowed and sender.get("first_name"):
+                self.boss_names[sender["id"]] = sender["first_name"]
             name = sender.get("first_name") or sender.get("username") or "Someone"
             record["name"] = name
             self.last_activity[chat_id] = self.now()
@@ -202,6 +204,22 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
                 if reaction:
                     record["reactions"].append(reaction)
                     self.try_react(record, chat_id)
+
+    def boss_name(self, chat_id):
+        """First name of the /ask boss for fixed lines: seen in their messages, else asked once from Telegram
+        (getChatMember through Kaypoh's bot) and cached, else "boss"."""
+        for user_id in sorted(self.ask_allowed):
+            if user_id not in self.boss_names:
+                try:
+                    member = self.api[self.kaypoh.id].call("getChatMember", chat_id=chat_id, user_id=user_id)
+                    first_name = member["user"].get("first_name")
+                    if first_name:
+                        self.boss_names[user_id] = first_name
+                except Exception as e:
+                    log.warning("Cannot look up the boss name: %s", type(e).__name__)
+            if user_id in self.boss_names:
+                return self.boss_names[user_id]
+        return "boss"
 
     def show_closed(self, record, chat_id, bots):
         """The daily cap is reached: each addressed character says its closed line at most once per 30 minutes,
