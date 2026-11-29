@@ -2,10 +2,11 @@
 
 import os
 import threading
+import tomllib
 from types import SimpleNamespace
 
 from ..characters import load_bots
-from ..config import HERE, load_config, load_env
+from ..config import load_config, load_env
 from ..llm import pick_provider
 from ..relay import Relay
 from .parse import ASK_USER, FAKE_USERS, SIM_CHAT_ID
@@ -63,13 +64,23 @@ class FakeTelegram:
         return True
 
 
+# The only settings taken from config.local.toml: LLM choice. Everything else (chat ids, user ids,
+# ask_run_as, ask_claude_path...) stays at its config.toml default.
+LOCAL_SETTINGS_KEPT = ("provider", "default_model", "claude_model", "max_tokens")
+
+
 def build_relay(root, paths, board, env_path=None):
     """A Relay wired to fake Telegram, with the sim's own state file. Returns the relay.
 
-    Real chat ids and the /ask allow list from config.local.toml are replaced by fake ones;
-    only provider settings carry over."""
-    load_env(env_path or HERE / ".env")
-    config = load_config(HERE / "config.toml", HERE / "config.local.toml")
+    Settings come from root/config.toml. From root/config.local.toml only LOCAL_SETTINGS_KEPT
+    carry over; the chat and /ask user lists are the sim's fake ones."""
+    load_env(env_path or root / ".env")
+    config = load_config(root / "config.toml", root / "no-local-config")
+    local_path = root / "config.local.toml"
+    if local_path.exists():
+        with open(local_path, "rb") as f:
+            local = tomllib.load(f).get("settings", {})
+        config["settings"].update({k: local[k] for k in LOCAL_SETTINGS_KEPT if k in local})
     config["settings"]["allowed_chat_ids"] = [SIM_CHAT_ID]
     config["settings"]["ask_allowed_user_ids"] = [FAKE_USERS[ASK_USER]]
     provider, key_var, default_model = pick_provider(config["settings"])

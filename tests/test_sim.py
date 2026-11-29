@@ -101,3 +101,21 @@ def test_relay_handles_three_bot_copies_once_through_fake_telegram(monkeypatch):
     for bot in BOTS:
         relay.handle_update(update, bot)
     assert sent == ["Auntie"]
+
+
+def test_build_relay_keeps_only_llm_settings_from_local_config(tmp_path, monkeypatch):
+    from kopitiam.sim.world import build_relay
+
+    root = Path(__file__).resolve().parent.parent
+    (tmp_path / "config.toml").write_text((root / "config.toml").read_text())
+    (tmp_path / "config.local.toml").write_text(
+        '[settings]\nallowed_chat_ids = [-1009999999999]\nask_allowed_user_ids = [4242]\n'
+        'ask_run_as = "fake-user"\nmax_tokens = 123\n'
+    )
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-key")
+    paths = sim_paths(tmp_path)
+    relay = build_relay(tmp_path, paths, Board(io.StringIO()), env_path=tmp_path / "no.env")
+    assert relay.allowed == {SIM_CHAT_ID}
+    assert relay.ask_allowed == {FAKE_USERS[ASK_USER]}
+    assert relay.ask_run_as == ""  # not copied from the local file
+    assert relay.max_tokens == 123  # LLM settings are
