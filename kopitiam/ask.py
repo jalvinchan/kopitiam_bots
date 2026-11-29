@@ -114,6 +114,8 @@ class AskMixin:
             self.say_fixed(default, chat_id, ASK_NOT_ALLOWED_LINE)
         elif not question:
             self.say_fixed(default, chat_id, ASK_HINT)
+        elif self.budget.is_closed(chat_id):
+            self.say_fixed(self.kaypoh, chat_id, self.kaypoh.closed_line)
         elif self.asking:
             self.say_fixed(bot, chat_id, ASK_BUSY_LINE)
         elif self.ask_counts.get("all") >= self.ask_per_day:
@@ -139,8 +141,8 @@ class AskMixin:
         try:
             with self.lock:
                 answered = self.reply(bot, chat_id, ask_instruction(facts)) if facts else None
-                if not answered and chat_id not in self.budget.closed_announced:  # a closed budget already got its closed line
-                    self.say_fixed(bot, chat_id, ASK_FAILED_LINE)
+                if not answered:
+                    self.say_fixed(bot, chat_id, self.kaypoh.closed_line if self.budget.is_closed(chat_id) else ASK_FAILED_LINE)
         except Exception as e:
             log.warning("Ask reply error: %s", type(e).__name__)
         finally:

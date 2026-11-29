@@ -155,10 +155,10 @@ class Clock:
         return self.t
 
 
-def test_daily_cap_announces_once_then_silent_then_resets_at_midnight():
+def test_daily_cap_then_closed_then_resets_at_midnight():
     clock = Clock(datetime(2026, 1, 1, 23, 0))
     b = Budget(daily_cap=2, per_user_per_min=10, now=clock)
-    assert [b.take_call(-1) for _ in range(5)] == ["ok", "ok", "announce", "closed", "closed"]
+    assert [b.take_call(-1) for _ in range(5)] == ["ok", "ok", "closed", "closed", "closed"]
     clock.t = datetime(2026, 1, 2, 0, 1)
     assert b.take_call(-1) == "ok"
 
@@ -166,9 +166,10 @@ def test_daily_cap_announces_once_then_silent_then_resets_at_midnight():
 def test_daily_cap_is_counted_per_group():
     clock = Clock(datetime(2026, 1, 1, 23, 0))
     b = Budget(daily_cap=2, per_user_per_min=10, now=clock)
-    assert [b.take_call(-1) for _ in range(3)] == ["ok", "ok", "announce"]
+    assert [b.take_call(-1) for _ in range(3)] == ["ok", "ok", "closed"]
+    assert b.is_closed(-1) and not b.is_closed(-2)
     assert b.remaining(-1) == 0 and b.remaining(-2) == 2
-    assert [b.take_call(-2) for _ in range(3)] == ["ok", "ok", "announce"]  # group 2 gets its own closed line
+    assert [b.take_call(-2) for _ in range(3)] == ["ok", "ok", "closed"]
     clock.t = datetime(2026, 1, 2, 0, 1)
     assert b.take_call(-1) == "ok" and b.take_call(-2) == "ok"  # both reset at midnight
 
@@ -180,3 +181,14 @@ def test_user_rate_limit_per_minute():
     assert b.allow_user(8)  # other users are not affected
     clock.t += timedelta(seconds=61)
     assert b.allow_user(7)
+
+
+def test_closed_notice_once_per_30_minutes_per_character_and_chat():
+    from kopitiam.routing import ClosedNotices
+    n = ClosedNotices(30)
+    t = datetime(2026, 1, 1, 12, 0)
+    assert n.due(-1, "auntie", t)
+    assert not n.due(-1, "auntie", t + timedelta(minutes=29))
+    assert n.due(-1, "kaypoh", t + timedelta(minutes=1))  # other character
+    assert n.due(-2, "auntie", t + timedelta(minutes=1))  # other chat
+    assert n.due(-1, "auntie", t + timedelta(minutes=30))  # window over

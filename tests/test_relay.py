@@ -1,11 +1,12 @@
 """Tests for kopitiam: relay. No network."""
 
 import random
+import pytest
 from types import SimpleNamespace
 from datetime import datetime, timedelta
 from kopitiam.routing import pick_responders, reply_reason, pick_reaction, parse_active_hours, should_open, opener_instruction, chain_targets
 from kopitiam.characters import format_now, reply_label
-from helpers import K, A, L, BOTS, FixedRng, names, make_relay
+from helpers import K, A, L, BOTS, FixedRng, names, make_relay, debate_relay, debate_update
 
 
 # --- one human message seen by every bot's poller ---
@@ -274,3 +275,69 @@ def test_bot_named_falls_back_to_first_character(monkeypatch):
     relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
     assert relay.bot_named("Auntie").name == "Auntie"
     assert relay.bot_named("Nobody").name == relay.bots[0].name
+
+
+# --- closed (daily cap reached) and failure ---
+
+
+def closed_relay(monkeypatch, **extra):
+    relay, calls = debate_relay(monkeypatch, daily_call_cap=0, reactions=True, reaction_chance=1.0, jump_in_chance=1.0, **extra)
+    relay.generate = lambda *a, **k: pytest.fail("no LLM call when closed")
+    return relay, calls
+
+
+def say(relay, i, text, poller=K, reply_to=None):
+    msg = debate_update(i, text)["message"]
+    if reply_to:
+        msg["reply_to_message"] = {"from": {"id": reply_to.bot_id}, "text": "hi"}
+    for b in ([poller] + [x for x in BOTS if x is not poller]):
+        relay.handle_update({"message": dict(msg, message_id=100 * i + b.bot_id)}, b)
+
+
+def test_closed_named_character_says_closed_line_once_then_reacts_sleepy(monkeypatch):
+    relay, calls = closed_relay(monkeypatch)
+    clock = [datetime(2026, 11, 29, 10, 0)]
+    relay.clock = lambda tz=None: clock[0]
+    say(relay, 1, "@auntie_bot hello")
+    clock[0] += timedelta(minutes=10)
+    say(relay, 2, "Auntie hello again")
+    assert [(n, m) for n, m, _ in calls] == [("Auntie", "sendMessage"), ("Auntie", "setMessageReaction")]
+    assert calls[0][2]["text"] == "auntie closed"
+    assert calls[1][2]["reaction"] == [{"type": "emoji", "emoji": "😴"}] and calls[1][2]["message_id"] == 200 + A.bot_id
+    clock[0] += timedelta(minutes=25)  # 35 minutes after the first line
+    say(relay, 3, "@auntie_bot still there?")
+    assert [(n, m) for n, m, _ in calls][2:] == [("Auntie", "sendMessage")]
+
+
+def test_closed_reply_and_yall_get_a_sign_of_life_from_the_right_character(monkeypatch):
+    relay, calls = closed_relay(monkeypatch, group_aliases=["all", "yall"])
+    say(relay, 1, "hmm", reply_to=L)
+    say(relay, 2, "hello yall")
+    assert [(n, p["text"]) for n, m, p in calls if m == "sendMessage"] == [("Ah Lian", "ahlian closed"), ("Auntie", "auntie closed")]
+
+
+def test_closed_means_no_jump_in_no_random_reaction_no_opener(monkeypatch):
+    relay, calls = closed_relay(monkeypatch)
+    say(relay, 1, "nobody named here")
+    assert calls == []
+    relay.last_activity[-1] = relay.now() - timedelta(hours=9)
+    relay.active_hours = (datetime.min.time(), datetime.max.time())
+    relay.maybe_open(-1)
+    assert calls == []
+
+
+def test_failed_llm_on_direct_message_says_the_failed_line(monkeypatch):
+    relay, calls = debate_relay(monkeypatch)
+    relay.generate = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down"))
+    say(relay, 1, "@ahlian_bot hi")
+    assert [(n, p["text"]) for n, _, p in calls] == [("Ah Lian", "ahlian failed")]
+    relay.generate = lambda *a, **k: ""  # an empty answer counts as a failure
+    say(relay, 2, "@ahlian_bot hi again")
+    assert [p["text"] for _, _, p in calls] == ["ahlian failed", "ahlian failed"]
+
+
+def test_failed_llm_in_a_chain_or_opener_stays_silent(monkeypatch):
+    relay, calls = debate_relay(monkeypatch)
+    relay.generate = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down"))
+    relay.reply(K, -1)  # not direct
+    assert calls == []

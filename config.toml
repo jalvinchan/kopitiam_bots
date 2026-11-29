@@ -64,7 +64,8 @@ ask_wait_lines = [
 ]
 busy_line = "Eh eh, one debate at a time lah, I still listening! Wait wait."
 refuse_line = "Aiyo, today I out of energy already, cannot debate. Tomorrow ah, I confirm come back."
-closed_line = "Aiyo, I also need rest lah! Kaypoh closing shop for today, tomorrow I come back and ask you all everything ah."
+closed_line = "Kaypoh closed for today. Save the story for tomorrow ah, I want to hear everything 👀"
+failed_line = "Eh, my brain hang a while. Say again?"
 
 [[characters]]
 id = "auntie"
@@ -80,7 +81,8 @@ ask_wait_lines = [
 ]
 busy_line = "Wait lah, wait lah! Finish this one first, then we talk about the next."
 refuse_line = "Aiyo, auntie tired already. No more debate today, go drink water."
-closed_line = "Okay lah, stall closed already. Go home, go eat proper dinner, don't just drink coffee only. Tomorrow come again."
+closed_line = "Stall closed already for today. Go eat proper dinner, tomorrow come again."
+failed_line = "Aiyo, Auntie phone hang again. Say one more time?"
 
 [[characters]]
 id = "ahlian"
@@ -96,4 +98,5 @@ ask_wait_lines = [
 ]
 busy_line = "Babes, relax. One debate at a time, I can only roast one topic at once."
 refuse_line = "Not today babes, I am out of energy. Ask me again tomorrow."
-closed_line = "We're closed for today, babes. Even I need my beauty sleep. Tomorrow, don't be late."
+closed_line = "Closed for today, babes. Beauty sleep. Tomorrow 💅"
+failed_line = "Wait, my phone died for a sec. Again?"

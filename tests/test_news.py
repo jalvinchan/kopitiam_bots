@@ -71,11 +71,14 @@ def test_news_gives_kaypoh_newest_headlines_and_costs_one_call(monkeypatch):
     relay, calls, prompts, fetched = news_relay(monkeypatch)
     relay.handle_update(debate_update(1, "/news"), K)
     assert fetched == ["http://feed.invalid/rss"]
-    assert [(n, m, p["text"]) for n, m, p in calls] == [("Kaypoh", "sendMessage", "wah so shiok")]
+    assert [(n, m, p["text"]) for n, m, p in calls] == [
+        ("Kaypoh", "sendMessage", "📰 MRT line & fares (Sample)"),  # the relay writes the headline line itself
+        ("Kaypoh", "sendMessage", "wah so shiok"),  # then one gossip line from the model
+    ]
     assert relay.budget.calls[-1] == 1
     prompt = prompts[0]
-    assert "Headlines (from Sample, fetched " in prompt and "Do not invent facts" in prompt
-    assert prompt.index("MRT line & fares") < prompt.index("Hawker centre reopens") < prompt.index("Old bus news")
+    assert "MRT line & fares" in prompt and "Do not invent facts" in prompt and "ONE short gossip line" in prompt
+    assert "Hawker" not in prompt and "Old bus news" not in prompt  # only the newest headline
     assert "Fares go up soon." in prompt and "<p>" not in prompt
 
 
@@ -92,11 +95,32 @@ def test_news_is_cached_for_30_minutes(monkeypatch):
     assert len(fetched) == 2
 
 
-def test_news_topic_without_match_makes_kaypoh_say_so(monkeypatch):
+def test_news_topic_without_match_is_a_fixed_line_and_no_call(monkeypatch):
     relay, calls, prompts, _ = news_relay(monkeypatch)
     relay.handle_update(debate_update(1, "/news football"), K)
-    assert "found no headline with it" in prompts[0] and "Hawker" not in prompts[0]
-    assert relay.budget.calls[-1] == 1
+    assert [p["text"] for _, _, p in calls] == ['Nothing about "football" in the news today leh. Try another word?']
+    assert prompts == [] and relay.budget.calls.get(-1, 0) == 0
+
+
+def test_news_topic_picks_the_newest_matching_headline(monkeypatch):
+    relay, calls, prompts, _ = news_relay(monkeypatch)
+    relay.handle_update(debate_update(1, "/news bus"), K)
+    assert calls[0][2]["text"] == "📰 Old bus news (Sample)"
+
+
+def test_news_gossip_failure_still_leaves_the_headline(monkeypatch):
+    relay, calls, prompts, _ = news_relay(monkeypatch)
+    relay.complete = lambda model, system, prompt: (_ for _ in ()).throw(RuntimeError("down"))
+    relay.handle_update(debate_update(1, "/news"), K)
+    assert [p["text"] for _, _, p in calls] == ["📰 MRT line & fares (Sample)"]
+
+
+def test_news_when_closed_is_kaypohs_closed_line_every_time(monkeypatch):
+    relay, calls, prompts, fetched = news_relay(monkeypatch, daily_call_cap=0)
+    relay.handle_update(debate_update(1, "/news"), K)
+    relay.handle_update(debate_update(2, "/news"), K)
+    assert [(n, p["text"]) for n, _, p in calls] == [("Kaypoh", "kaypoh closed")] * 2
+    assert fetched == [] and prompts == []
 
 
 def test_news_feed_down_gets_one_fixed_line_and_a_warning(monkeypatch, caplog):

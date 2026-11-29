@@ -26,7 +26,9 @@ class DebateMixin:
     def start_debate(self, chat_id, topic):
         """Called with the lock held. Starts a debate in its own thread, or answers with one canned line."""
         speaker = self.rng.choice(self.bots)
-        if chat_id in self.debating:
+        if self.budget.is_closed(chat_id):
+            self.say_fixed(self.auntie, chat_id, self.auntie.closed_line)
+        elif chat_id in self.debating:
             self.say_fixed(speaker, chat_id, speaker.busy_line)
         elif self.budget.remaining(chat_id) < self.debate_rounds * len(self.bots):
             self.say_fixed(speaker, chat_id, speaker.refuse_line)
@@ -45,7 +47,7 @@ class DebateMixin:
                         "Take your own side as your character and answer what the others said. Keep it to one or two short lines."
                     )
                     with self.lock:
-                        self.reply(bot, chat_id, instruction)
+                        self.reply(bot, chat_id, instruction, direct=True)
             judge = next((b for b in self.bots if b.polls), None)
             if judge:
                 with self.lock:

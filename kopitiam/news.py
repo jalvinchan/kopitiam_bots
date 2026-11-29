@@ -16,6 +16,7 @@ log = logging.getLogger("kopitiam")
 NEWS_CACHE_MINUTES = 30
 NEWS_COUNT = 5
 NEWS_DOWN_LINE = "Aiyo, the news website tak boleh open leh. Later I try again ah, now I got nothing to kaypoh."
+NEWS_NO_MATCH_LINE = 'Nothing about "{word}" in the news today leh. Try another word?'
 
 
 def parse_news(text, usernames):
@@ -65,19 +66,18 @@ def pick_headlines(items, topic, count=NEWS_COUNT):
     return items[:count]
 
 
-def headlines_instruction(headlines, topic, fetched_at):
-    """The instruction for Kaypoh: the headlines, or a note that none matched the topic."""
-    if not headlines:
-        return (
-            f"The relay looked up the latest news for the word '{topic}' and found no headline with it. "
-            "Say so in character, in one short line. Do not make up any news."
-        )
-    sources = ", ".join(dict.fromkeys(h["source"] for h in headlines))
-    lines = "\n".join(f"- {h['title']}" + (f" ({h['description']})" if h["description"] else "") for h in headlines)
+def headline_line(headline):
+    """The first line of a /news reply, written by the relay: '📰 <headline> (<source>)'."""
+    return f"📰 {headline['title']} ({headline['source']})"
+
+
+def headline_instruction(headline):
+    """The instruction for Kaypoh: one gossip line about the headline the relay just posted."""
+    detail = f" Detail: {headline['description']}." if headline["description"] else ""
     return (
-        f"Headlines (from {sources}, fetched {fetched_at:%H:%M}):\n{lines}\n"
-        "Gossip about one or two of these headlines, in character, short. "
-        "Do not invent facts beyond the headlines."
+        f"The relay just posted this headline: {headline['title']} ({headline['source']}).{detail} "
+        "Add ONE short gossip line about it, in character. Do not repeat the headline. "
+        "Do not invent facts beyond the headline."
     )
 
 
@@ -103,10 +103,18 @@ class NewsMixin:
         return self.news_cache
 
     def send_news(self, chat_id, topic):
-        """Called with the lock held. Kaypoh gossips about the headlines; costs one call, none if the feeds are down."""
-        kaypoh = self.bot_named(self.host_name)
+        """Called with the lock held. The relay posts the headline; Kaypoh adds one gossip line (one LLM call)."""
+        kaypoh = self.kaypoh
+        if self.budget.is_closed(chat_id):
+            self.say_fixed(kaypoh, chat_id, kaypoh.closed_line)
+            return
         fetched_at, items = self.fetch_news()
         if not items:
             self.say_fixed(kaypoh, chat_id, NEWS_DOWN_LINE)
             return
-        self.reply(kaypoh, chat_id, headlines_instruction(pick_headlines(items, topic), topic, fetched_at))
+        found = pick_headlines(items, topic, count=1)
+        if not found:
+            self.say_fixed(kaypoh, chat_id, NEWS_NO_MATCH_LINE.format(word=topic))
+            return
+        self.say_fixed(kaypoh, chat_id, headline_line(found[0]))
+        self.reply(kaypoh, chat_id, headline_instruction(found[0]))

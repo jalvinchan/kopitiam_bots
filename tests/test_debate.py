@@ -74,15 +74,20 @@ def test_debate_off_is_a_normal_message(monkeypatch):
     assert relay.debating == set()
 
 
-def test_group_at_cap_gets_closed_line_other_group_still_replies(monkeypatch):
+def test_reply_at_cap_is_silent_and_other_group_still_replies(monkeypatch):
     relay, calls = debate_relay(monkeypatch, daily_call_cap=1)
     relay.generate = lambda bot, chat_id, instruction=None: "hi"
-    K.closed_line = "closed lah"
     relay.reply(K, -1)
-    relay.reply(K, -1)  # group -1 is at its cap: closed line
-    relay.reply(K, -1)  # then silent
+    assert relay.reply(K, -1) is None  # group -1 is at its cap: nothing here; callers say the closed line
     relay.reply(K, -2)  # other group still works
-    texts = [(p["chat_id"], p["text"]) for _, _, p in calls]
-    assert texts == [(-1, "hi"), (-1, "closed lah"), (-2, "hi")]
+    assert [(p["chat_id"], p["text"]) for _, _, p in calls] == [(-1, "hi"), (-2, "hi")]
+
+
+def test_debate_when_closed_is_aunties_closed_line_every_time(monkeypatch):
+    relay, calls = debate_relay(monkeypatch, daily_call_cap=0)
+    relay.handle_update(debate_update(1, "/debate kopi vs teh"), K)
+    relay.handle_update(debate_update(2, "/debate teh"), K)
+    assert [(n, p["text"]) for n, _, p in calls] == [("Auntie", "auntie closed")] * 2
+    assert relay.debating == set()
 
 

@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from .characters import parse_poll, reply_label
+from .characters import bot_by_id, parse_poll, reply_label
 from .ask import AskMixin, parse_ask, run_claude
 from .debate import DEBATE_HINT, DebateMixin, parse_debate
 from .menu import MenuMixin
@@ -18,13 +18,15 @@ from .news import NewsMixin, parse_news
 from .config import STATE_PATH
 from .llm import LlmMixin
 from .routing import (
-    Budget, DailyCounter, message_key, opener_instruction, parse_active_hours,
+    Budget, ClosedNotices, DailyCounter, has_word, message_key, opener_instruction, parse_active_hours,
     pick_reaction, pick_responders, reply_reason, run_chain, should_open,
 )
 from .state import History, MemoryMixin, load_state, save_state
 from .telegram import TelegramError
 
 log = logging.getLogger("kopitiam")
+
+SLEEP_EMOJI = "😴"  # reaction in place of a closed line when one was said recently
 
 
 class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
@@ -65,6 +67,9 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         self.timezone = s.get("timezone", "Asia/Singapore")
         self.clock = datetime.now
         self.bots = bots
+        self.kaypoh = bot_by_id(bots, "kaypoh")  # fixed roles: news and ask
+        self.auntie = bot_by_id(bots, "auntie")  # the stall: debate host, and "closed" for "yall"
+        self.closed_notes = ClosedNotices(30)
         if provider == "deepseek":
             self.llm = httpx.Client(
                 base_url="https://api.deepseek.com",
@@ -144,7 +149,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
                 return
             if len(self.seen_order) == self.seen_order.maxlen:
                 self.seen.pop(self.seen_order[0], None)
-            record = {"line": None, "reply_to": reply_to, "direct": set(), "ids": {}, "reaction": None}
+            record = {"line": None, "reply_to": reply_to, "direct": set(), "ids": {}, "reactions": []}
             if poller:
                 record["ids"][poller.id] = msg["message_id"]
             self.seen[key] = record
@@ -179,32 +184,51 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
                     self.say_fixed(self.bot_named(self.host_name), chat_id, DEBATE_HINT)
                 self.maybe_update_notes(chat_id)
                 return
-            direct = pick_responders(msg["text"], reply_to, self.bots, self.chance, self.rng, self.group_aliases)
+            closed = self.budget.is_closed(chat_id)
+            direct = pick_responders(msg["text"], reply_to, self.bots, 0.0 if closed else self.chance, self.rng, self.group_aliases)
+            if closed:  # no jump-ins, openers or random reactions; only a sign of life for who was addressed
+                if has_word(msg["text"], self.group_aliases):
+                    direct = [self.auntie]
+                record["direct"] = {b.name for b in direct}
+                self.show_closed(record, chat_id, direct)
+                return
             record["direct"] = {b.name for b in direct}
             for bot in direct:
                 log.info("Reply decision: %s replies (%s)", bot.name, reply_reason(msg["text"], reply_to, bot, self.group_aliases))
-            run_chain(direct, self.bots, lambda b: self.reply(b, chat_id), self.max_chain)
+            run_chain(direct, self.bots, lambda b: self.reply(b, chat_id, direct=b in direct), self.max_chain)
             self.maybe_update_notes(chat_id)
             if not direct and self.reactions_on:
-                record["reaction"] = pick_reaction(self.bots, self.reaction_chance, self.rng)
-                self.try_react(record, chat_id)
+                reaction = pick_reaction(self.bots, self.reaction_chance, self.rng)
+                if reaction:
+                    record["reactions"].append(reaction)
+                    self.try_react(record, chat_id)
+
+    def show_closed(self, record, chat_id, bots):
+        """The daily cap is reached: each addressed character says its closed line at most once per 30 minutes,
+        and reacts with 😴 in between. Neither costs an LLM call."""
+        for bot in bots:
+            if self.closed_notes.due(chat_id, bot.id, self.now()):
+                self.say_fixed(bot, chat_id, bot.closed_line)
+            else:
+                record["reactions"].append((bot, SLEEP_EMOJI))
+        self.try_react(record, chat_id)
 
     def try_react(self, record, chat_id):
-        """React once, through the chosen bot's own copy of the message (each bot has its own message ids)."""
-        if not record["reaction"]:
-            return
-        bot, emoji = record["reaction"]
-        message_id = record["ids"].get(bot.id)
-        if message_id is None:
-            return  # that bot's poller has not seen the message yet; a late copy tries again
-        record["reaction"] = None
-        log.info("Chat %s | %s reacts %s", chat_id, bot.name, emoji)
-        try:
-            self.api[bot.id].call(
-                "setMessageReaction", chat_id=chat_id, message_id=message_id, reaction=[{"type": "emoji", "emoji": emoji}]
-            )
-        except Exception as e:
-            log.warning("%s reaction error: %s", bot.name, type(e).__name__)
+        """Send the pending reactions, each through its bot's own copy of the message (each bot has its own message ids)."""
+        waiting = []
+        for bot, emoji in record["reactions"]:
+            message_id = record["ids"].get(bot.id)
+            if message_id is None:
+                waiting.append((bot, emoji))  # that bot's poller has not seen the message yet; a late copy tries again
+                continue
+            log.info("Chat %s | %s reacts %s", chat_id, bot.name, emoji)
+            try:
+                self.api[bot.id].call(
+                    "setMessageReaction", chat_id=chat_id, message_id=message_id, reaction=[{"type": "emoji", "emoji": emoji}]
+                )
+            except Exception as e:
+                log.warning("%s reaction error: %s", bot.name, type(e).__name__)
+        record["reactions"] = waiting
 
     def handle_late_copy(self, record, quoted, reply_to, chat_id, msg=None, poller=None):
         """A later poller's copy of a handled message may carry the reply info the first copy lacked."""
@@ -221,23 +245,26 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
             return
         record["direct"].add(bot.name)
         log.info("Reply decision: %s replies (late copy shows reply to it)", bot.name)
-        run_chain([bot], self.bots, lambda b: self.reply(b, chat_id), self.max_chain)
+        if self.budget.is_closed(chat_id):
+            self.show_closed(record, chat_id, [bot])
+            return
+        run_chain([bot], self.bots, lambda b: self.reply(b, chat_id, direct=True), self.max_chain)
 
     # -- one reply ---------------------------------------------------------
 
-    def reply(self, bot, chat_id, instruction=None):
-        status = self.budget.take_call(chat_id)
-        if status == "closed":
+    def reply(self, bot, chat_id, instruction=None, direct=False):
+        """One LLM reply. Returns its text, or None (cap reached, or the call failed).
+        A failed call on a direct message or command says the character's failed line; the cap says nothing here."""
+        if self.budget.take_call(chat_id) == "closed":
             return None
-        if status == "announce":
-            self.send(bot, chat_id, bot.closed_line)
-            return None
+        text = None
         try:
             text = self.generate(bot, chat_id, instruction)
         except Exception as e:
             log.warning("%s LLM error: %s", bot.name, type(e).__name__)
-            return None
         if not text:
+            if direct:
+                self.say_fixed(bot, chat_id, bot.failed_line)
             return None
         text, poll = parse_poll(text)
         if poll and not self.poll_allowed(bot, chat_id):

@@ -176,7 +176,6 @@ class Budget:
         self.now = now
         self.day = now().date()
         self.calls = {}  # chat_id -> calls made today
-        self.closed_announced = set()  # chats that already got the closed line today
         self.user_times = {}
 
     def _roll_day(self):
@@ -184,7 +183,6 @@ class Budget:
         if today != self.day:
             self.day = today
             self.calls = {}
-            self.closed_announced = set()
 
     def allow_user(self, user_id):
         """Record a human message; False if the user is over the per-minute limit."""
@@ -202,13 +200,30 @@ class Budget:
         self._roll_day()
         return max(0, self.daily_cap - self.calls.get(chat_id, 0))
 
+    def is_closed(self, chat_id):
+        """True when this chat has used its daily calls."""
+        return self.remaining(chat_id) < 1
+
     def take_call(self, chat_id):
-        """Ask to make one API call for this chat: 'ok', 'announce' (cap just hit, say closed once), or 'closed'."""
+        """Ask to make one API call for this chat: 'ok', or 'closed' (the daily cap is reached)."""
         self._roll_day()
         if self.calls.get(chat_id, 0) < self.daily_cap:
             self.calls[chat_id] = self.calls.get(chat_id, 0) + 1
             return "ok"
-        if chat_id not in self.closed_announced:
-            self.closed_announced.add(chat_id)
-            return "announce"
         return "closed"
+
+
+class ClosedNotices:
+    """Rate limit for a character's closed line: one per chat per `minutes`; between those the bot reacts instead."""
+
+    def __init__(self, minutes=30):
+        self.window = timedelta(minutes=minutes)
+        self.last = {}  # (chat_id, bot id) -> when the closed line was last said
+
+    def due(self, chat_id, bot_id, now):
+        """True (and records it) if this character may say its closed line now."""
+        said = self.last.get((chat_id, bot_id))
+        if said is not None and now - said < self.window:
+            return False
+        self.last[(chat_id, bot_id)] = now
+        return True

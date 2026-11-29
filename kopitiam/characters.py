@@ -15,6 +15,7 @@ class Bot:
     name: str
     model: str
     closed_line: str
+    failed_line: str
     persona: str
     token: str
     aliases: tuple = ()
@@ -26,6 +27,11 @@ class Bot:
     ask_wait_lines: tuple = ()
     busy_line: str = "Wait lah, we already debating one thing!"
     refuse_line: str = "Aiyo, too tired to debate today. Next time lah."
+
+
+def bot_by_id(bots, bot_id):
+    """The character with this id (the fixed roles: kaypoh, auntie, ahlian), or the first one if there is none."""
+    return next((b for b in bots if b.id == bot_id), bots[0])
 
 
 def load_bots(config, default_model):
@@ -45,6 +51,7 @@ def load_bots(config, default_model):
                 name=c["name"],
                 model=c.get("model", default_model),
                 closed_line=c["closed_line"],
+                failed_line=c["failed_line"],
                 persona=shared + "\n\n" + persona,
                 token=token,
                 aliases=tuple(c.get("aliases", [c["name"]])),
