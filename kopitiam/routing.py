@@ -24,6 +24,11 @@ def is_named(text, bot):
     return has_word(text, bot.aliases)
 
 
+def is_command(text):
+    """True for a '/command' message, with or without '@botname' ('/ask hi', '/news@kaypoh_bot')."""
+    return re.match(r"/\w+(@\w+)?(\s|$)", text.strip()) is not None
+
+
 def has_word(text, words):
     """True if text contains any word or phrase (case-insensitive, whole word).
 

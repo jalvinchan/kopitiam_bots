@@ -19,7 +19,7 @@ from .config import STATE_PATH
 from .llm import LlmMixin
 from .routing import (
     Budget, ClosedNotices, DailyCounter, message_key, opener_instruction, parse_active_hours,
-    decide_responders, pick_reaction, reply_reason, run_chain, should_open,
+    decide_responders, is_command, pick_reaction, reply_reason, run_chain, should_open,
 )
 from .state import History, MemoryMixin, load_state, save_state
 from .telegram import TelegramError
@@ -144,7 +144,8 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
                 return
             if len(self.seen_order) == self.seen_order.maxlen:
                 self.seen.pop(self.seen_order[0], None)
-            record = {"line": None, "reply_to": reply_to, "kind": "none", "direct": set(), "ids": {}, "reactions": []}
+            record = {"line": None, "reply_to": reply_to, "kind": "none", "direct": set(), "ids": {}, "reactions": [],
+                      "command": is_command(msg["text"])}
             if poller:
                 record["ids"][poller.id] = msg["message_id"]
             self.seen[key] = record
@@ -182,6 +183,8 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
                     self.say_fixed(self.auntie, chat_id, DEBATE_HINT)
                 self.maybe_update_notes(chat_id)
                 return
+            if record["command"]:
+                return  # a command is only ever a command: never a chat reply
             closed = self.budget.is_closed(chat_id)
             decision = decide_responders(
                 msg["text"], reply_to, self.bots, 0.0 if closed else self.chance, self.rng, self.group_aliases,
@@ -275,6 +278,8 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         if poller and msg:
             record["ids"][poller.id] = msg["message_id"]
             self.try_react(record, chat_id)
+        if record.get("command"):
+            return  # a command never goes to chat routing, whatever the copy shows
         if record.get("limited") and reply_to is not None and not record["direct"]:
             bot = next((b for b in self.bots if b.bot_id == reply_to), None)
             if bot:  # the first copy showed no addressee; this one is a reply to a character

@@ -160,6 +160,35 @@ def test_late_copy_does_not_double_reply_when_first_copy_had_it(monkeypatch):
     assert sent == ["Auntie"]
 
 
+def late_reply_copies(relay, text):
+    """First copy (Kaypoh's poller) has no reply info; the late copy (Auntie's poller) replies to Kaypoh."""
+    first = debate_update(1, text)["message"]
+    relay.handle_update({"message": dict(first, message_id=101)}, A)
+    late = dict(first, message_id=102, reply_to_message={"from": {"id": K.bot_id}, "text": "an answer"})
+    relay.handle_update({"message": late}, K)
+
+
+@pytest.mark.parametrize("text", ["/ask who is PM", "/ask@kaypoh_bot who is PM", "/news", "/debate kopi vs teh"])
+def test_command_late_copy_replying_to_a_character_gets_no_chat_reply(monkeypatch, text):
+    relay, calls = debate_relay(monkeypatch, ask_allowed_user_ids=[7], news_feeds=[{"name": "N", "url": "u"}])
+    relay.generate = lambda *a, **k: pytest.fail("a command must not reach chat")
+    monkeypatch.setattr("threading.Thread", lambda target, args, daemon: SimpleNamespace(start=lambda: None))
+    late_reply_copies(relay, text)
+    assert not [c for c in calls if c[0] == "Kaypoh" and c[2].get("text") and "an answer" in c[2]["text"]]
+
+
+def test_plain_text_late_copy_reply_to_a_character_still_gets_a_chat_reply(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": "k", "Auntie": "a", "Ah Lian": "l"})
+    late_reply_copies(relay, "really? tell me more")
+    assert sent == ["Kaypoh"]
+
+
+def test_is_command():
+    from kopitiam.routing import is_command
+    assert all(is_command(t) for t in ("/ask hi", "/ask", " /news@kaypoh_bot", "/debate a vs b"))
+    assert not any(is_command(t) for t in ("hello /ask", "ask /news", "//", "/ 1", "http://x"))
+
+
 # --- emoji reactions ---
 
 
