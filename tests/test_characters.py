@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from datetime import datetime, timedelta
 from kopitiam.routing import DailyCounter
-from kopitiam.characters import pick_event, parse_poll, clean_reply
+from kopitiam.characters import pick_event, clean_reply
 from helpers import K, A, BOTS, make_relay
 
 
@@ -52,19 +52,7 @@ def test_event_files_have_about_twenty_lines():
         assert 15 <= len(lines) <= 25
 
 
-# --- polls ---
-
-
-def test_parse_poll_strips_marker_and_returns_poll():
-    text, poll = parse_poll("Eh which one ah?\n[poll: Kopi or teh? | Kopi | Teh]")
-    assert text == "Eh which one ah?"
-    assert poll == ("Kopi or teh?", ["Kopi", "Teh"])
-
-
-def test_parse_poll_bad_markers_are_only_stripped():
-    for bad in ("[poll: Only question?]", "[poll: Q? | A]", "[poll: Q? | A | B | C | D | E]", "[poll: | A | B]", "[poll: Q? | A | | B]"):
-        assert parse_poll(f"hi {bad}") == ("hi", None)
-    assert parse_poll("no marker here") == ("no marker here", None)
+# --- counters ---
 
 
 def test_daily_counter_resets_next_day():
@@ -75,39 +63,6 @@ def test_daily_counter_resets_next_day():
     assert c.get("g") == 2 and c.get("other") == 0
     day[0] += timedelta(days=1)
     assert c.get("g") == 0
-
-
-def poll_relay(monkeypatch, text, **extra):
-    relay, _ = make_relay(monkeypatch, {}, **extra)
-    relay.reply = type(relay).reply.__get__(relay)  # make_relay fakes reply; these tests need the real one
-    calls = []
-    relay.api = {b.id: SimpleNamespace(call=lambda method, _b=b, **p: calls.append((_b.name, method, p))) for b in BOTS}
-    relay.generate = lambda bot, chat_id, instruction=None: text
-    return relay, calls
-
-
-def test_kaypoh_poll_is_posted_after_text_and_limited_per_day(monkeypatch):
-    K.polls = True
-    relay, calls = poll_relay(monkeypatch, "Wah who win ah?\n[poll: Who win? | Auntie | Ah Lian]", polls_per_day=2)
-    for _ in range(3):
-        assert relay.reply(K, -1) == "Wah who win ah?"
-    methods = [m for _, m, _ in calls]
-    assert methods == ["sendMessage", "sendPoll", "sendMessage", "sendPoll", "sendMessage"]  # third poll refused
-    poll = calls[1][2]
-    assert poll["question"] == "Who win?" and poll["options"] == [{"text": "Auntie"}, {"text": "Ah Lian"}] and poll["is_anonymous"] is False
-    assert "[poll" not in relay.history.render(-1)
-
-
-def test_poll_from_other_character_or_switched_off_is_only_stripped(monkeypatch):
-    A.polls = False
-    relay, calls = poll_relay(monkeypatch, "hmm [poll: Q? | A | B]")
-    relay.reply(A, -1)
-    assert [m for _, m, _ in calls] == ["sendMessage"]
-    assert calls[0][2]["text"] == "hmm"
-    K.polls = True
-    relay, calls = poll_relay(monkeypatch, "hmm [poll: Q? | A | B]", polls=False)
-    relay.reply(K, -1)
-    assert [m for _, m, _ in calls] == ["sendMessage"]
 
 
 # --- persona files and character settings ---
@@ -149,3 +104,26 @@ def test_reaction_emojis_are_not_shared_and_no_wink_smirk():
     assert by_id == {"kaypoh": ["👀", "😱", "🤩", "🤔"], "auntie": ["👍", "❤", "🙏", "🥱"], "ahlian": ["💅", "🤡", "😭", "🤣", "🔥"]}
     assert len({e for emojis in by_id.values() for e in emojis}) == sum(len(v) for v in by_id.values())
     assert config["settings"]["max_tokens"] == 120
+
+
+def test_no_random_polls_left_in_settings_code_or_kaypohs_persona():
+    import tomllib
+    config = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
+    settings, chars = config["settings"], config["characters"]
+    for gone in ("polls", "polls_per_day", "host_character", "ask_default", "debate_rounds"):
+        assert gone not in settings
+    assert all("polls" not in c for c in chars)
+    assert "poll" not in persona("kaypoh").lower()
+    for module in ("characters", "relay"):
+        assert "poll_allowed" not in (ROOT / "kopitiam" / f"{module}.py").read_text(encoding="utf-8")
+        assert "parse_poll" not in (ROOT / "kopitiam" / f"{module}.py").read_text(encoding="utf-8")
+
+
+def test_kaypoh_reply_with_a_poll_marker_is_not_turned_into_a_poll(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {})
+    relay.reply = type(relay).reply.__get__(relay)
+    calls = []
+    relay.api = {b.id: SimpleNamespace(call=lambda method, _b=b, **p: calls.append(method)) for b in BOTS}
+    relay.generate = lambda bot, chat_id, instruction=None: "which one? [poll: Q? | A | B]"
+    relay.reply(K, -1)
+    assert calls == ["sendMessage"]

@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from .characters import bot_by_id, parse_poll, reply_label
+from .characters import bot_by_id, reply_label
 from .ask import AskMixin, parse_ask, run_claude
 from .debate import DEBATE_HINT, DebateMixin, parse_debate
 from .menu import MenuMixin
@@ -44,8 +44,6 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         self.debating = set()  # chat ids with a debate running
         self.news_feeds = s.get("news_feeds", [])  # [{name, url}]; only the config picks URLs
         self.news_cache = None  # (fetched at, items)
-        self.ask_default = s.get("ask_default", "Kaypoh")
-        self.host_name = s.get("host_character", "Kaypoh")
         self.ask_allowed = set(s.get("ask_allowed_user_ids", []))
         self.boss_name = s.get("boss_name", "the boss")  # named in the "only the boss can /ask" line
         self.ask_per_day = s.get("ask_per_day", 5)
@@ -58,8 +56,6 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         self.http = httpx.Client(timeout=10, follow_redirects=True, headers={"User-Agent": "kopitiam-relay"})
         self.memory_on = s.get("memory", True)
         self.memory_every = s.get("memory_every", 50)
-        self.polls_on = s.get("polls", True)
-        self.polls_per_day = s.get("polls_per_day", 2)
         self.events_on = s.get("daily_events", True)
         self.reactions_on = s.get("reactions", True)
         self.reaction_chance = s.get("reaction_chance", 0.15)
@@ -97,15 +93,10 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         self.last_jump_in = {}  # chat id -> id of the character who last jumped in (does not jump in twice in a row)
         self.next_opener = {}  # chat id -> index of the character who opens next (they take turns)
         self.warned = set()
-        self.poll_counts = DailyCounter(self.now)
         self.opener_counts = DailyCounter(self.now)
         self.ask_counts = DailyCounter(self.now)
         self.last_activity = {chat_id: self.now() for chat_id in self.allowed}  # last message in each group
         self.api = {}
-
-    def bot_named(self, name):
-        """The character with this name, or the first one if no character has it (for example after a rename)."""
-        return next((b for b in self.bots if b.name == name), self.bots[0])
 
     def now(self):
         return self.clock(ZoneInfo(self.timezone))
@@ -171,7 +162,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
             log.info("Chat %s | %s: %r", chat_id, name, msg["text"])
             ask = parse_ask(msg["text"], self.bots)
             if ask is not None:
-                self.start_ask(chat_id, sender.get("id"), *ask)
+                self.start_ask(chat_id, sender.get("id"), ask)
                 self.maybe_update_notes(chat_id)
                 return
             news_topic = parse_news(msg["text"], [b.username for b in self.bots]) if self.news_feeds else None
@@ -275,18 +266,11 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
             if direct:
                 self.say_fixed(bot, chat_id, bot.failed_line)
             return None
-        text, poll = parse_poll(text)
-        if poll and not self.poll_allowed(bot, chat_id):
-            poll = None
-        if text:
-            self.send(bot, chat_id, text)
-            self.history.add(chat_id, bot.name, text)
-        if poll:
-            self.send_poll(bot, chat_id, *poll)
-            self.history.add(chat_id, bot.name, f"(started a poll: {poll[0]} {' / '.join(poll[1])})")
+        self.send(bot, chat_id, text)
+        self.history.add(chat_id, bot.name, text)
         self.last_activity[chat_id] = self.now()
         self.save()
-        return text or None
+        return text
 
     # -- characters start chats ---------------------------------------------
 
@@ -318,13 +302,6 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
             log.info("Chat %s | %s starts a chat", chat_id, bot.name)
             instructions = [opener_instruction(now)]  # only the first speaker opens; chained replies are normal
             run_chain([bot], self.bots, lambda b: self.reply(b, chat_id, instructions.pop() if instructions else None), self.max_chain)
-
-    def poll_allowed(self, bot, chat_id):
-        """True (and counts it) if this bot may start a poll in this group today."""
-        if not (self.polls_on and bot.polls) or self.poll_counts.get(chat_id) >= self.polls_per_day:
-            return False
-        self.poll_counts.add(chat_id)
-        return True
 
     def send_poll(self, bot, chat_id, question, options):
         log.info("Chat %s | %s poll: %r %r", chat_id, bot.name, question, options)

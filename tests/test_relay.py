@@ -275,10 +275,9 @@ def test_instruction_reaches_the_prompt(monkeypatch):
     assert "next message. The chat has been quiet; start a conversation. Reply with" in seen[0]
 
 
-def test_bot_named_falls_back_to_first_character(monkeypatch):
-    relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
-    assert relay.bot_named("Auntie").name == "Auntie"
-    assert relay.bot_named("Nobody").name == relay.bots[0].name
+def test_bot_by_id_finds_the_fixed_roles_and_falls_back_to_the_first(monkeypatch):
+    from kopitiam.characters import bot_by_id
+    assert bot_by_id(BOTS, "auntie") is A and bot_by_id(BOTS, "nobody") is BOTS[0]
 
 
 # --- closed (daily cap reached) and failure ---

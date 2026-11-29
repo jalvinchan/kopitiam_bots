@@ -23,7 +23,6 @@ class Bot:
     bot_id: int = 0
     reaction_emojis: tuple = ()
     events: tuple = ()
-    polls: bool = False
     ask_wait_lines: tuple = ()
     busy_line: str = "Wait lah, we already debating one thing!"
     refuse_line: str = "Aiyo, too tired to debate today. Next time lah."
@@ -57,7 +56,6 @@ def load_bots(config, default_model):
                 aliases=tuple(c.get("aliases", [c["name"]])),
                 reaction_emojis=tuple(c.get("reaction_emojis", [])),
                 events=events,
-                polls=c.get("polls", False),
                 ask_wait_lines=tuple(c.get("ask_wait_lines", [])),
                 busy_line=c.get("busy_line", Bot.busy_line),
                 refuse_line=c.get("refuse_line", Bot.refuse_line),
@@ -71,23 +69,6 @@ def pick_event(events, day, name):
     if not events:
         return ""
     return random.Random(f"{day.isoformat()}-{name}").choice(list(events))
-
-
-POLL_MARKER = re.compile(r"\[poll:([^\]]*)\]", re.IGNORECASE)
-
-
-def parse_poll(text):
-    """Split a reply into (text without poll markers, (question, options) or None).
-
-    Marker: [poll: Question? | Option A | Option B]. It needs 2-4 options; a bad one is just stripped.
-    """
-    poll = None
-    for m in POLL_MARKER.finditer(text):
-        parts = [p.strip() for p in m.group(1).split("|")]
-        question, options = parts[0], parts[1:]
-        if poll is None and question and 2 <= len(options) <= 4 and all(options):
-            poll = (question[:300], [o[:100] for o in options])
-    return POLL_MARKER.sub("", text).strip(), poll
 
 
 def clean_reply(text, name):

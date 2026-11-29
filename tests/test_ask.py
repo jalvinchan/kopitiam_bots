@@ -34,14 +34,11 @@ def texts(calls):
 
 
 def test_parse_ask():
-    assert parse_ask("/ask who is PM", BOTS) == (None, "who is PM")
-    assert parse_ask("/ask", BOTS) == (None, "")
-    assert parse_ask("/ask auntie weather today", BOTS) == (A, "weather today")
-    assert parse_ask("/ask Ah Lian weather", BOTS) == (L, "weather")
+    assert parse_ask("/ask who is PM", BOTS) == "who is PM"
+    assert parse_ask("/ask", BOTS) == ""
     assert parse_ask("/ask@jal_bot who", BOTS) is None
-    assert parse_ask("/ask@auntie_bot who is PM", BOTS) == (A, "who is PM")
-    assert parse_ask("/ask@auntie_bot kaypoh who", BOTS) == (K, "who")  # first word wins
-    assert parse_ask("/ask auntieman is who", BOTS) == (None, "auntieman is who")
+    assert parse_ask("/ask@auntie_bot who is PM", BOTS) == "who is PM"  # any of our bots' handles works
+    assert parse_ask("/ask auntie weather today", BOTS) == "auntie weather today"  # a name is part of the question
     assert parse_ask("/asking", BOTS) is None and parse_ask("hi /ask x", BOTS) is None
 
 
@@ -77,12 +74,16 @@ def test_ask_owner_gets_wait_line_then_character_retells_facts(monkeypatch):
     assert relay.budget.calls[-1] == 1 and relay.ask_counts.get("all") == 1
 
 
-def test_ask_default_character_is_kaypoh_and_bot_tag_picks(monkeypatch):
-    relay, calls, *_ = ask_relay(monkeypatch)
+def test_only_kaypoh_answers_ask_whatever_name_or_handle_is_typed(monkeypatch):
+    relay, calls, prompts, runs, threads = ask_relay(monkeypatch)
     relay.handle_update(debate_update(1, "/ask who"), A)
     relay.asking = False
-    relay.handle_update(debate_update(2, "/ask@ahlian_bot who"), A)
-    assert [n for n, _ in texts(calls)] == ["Kaypoh", "Ah Lian"]
+    relay.handle_update(debate_update(2, "/ask@ahlian_bot auntie who"), A)
+    assert [n for n, _ in texts(calls)] == ["Kaypoh", "Kaypoh"]
+    assert runs == [] and len(threads) == 2
+    target, args = threads[1]
+    target(*args)
+    assert texts(calls)[-1] == ("Kaypoh", "retold") and runs[0][0][2] == "auntie who"
 
 
 def test_ask_other_user_is_refused_without_cli_or_llm(monkeypatch):
@@ -98,7 +99,7 @@ def test_ask_other_user_is_refused_without_cli_or_llm(monkeypatch):
 def test_bare_ask_gets_hint(monkeypatch):
     relay, calls, _, _, threads = ask_relay(monkeypatch)
     relay.handle_update(debate_update(1, "/ask"), K)
-    relay.handle_update(debate_update(2, "/ask auntie"), K)
+    relay.handle_update(debate_update(2, "/ask@kaypoh_bot"), K)
     assert [t for _, t in texts(calls)] == [ASK_HINT, ASK_HINT] and not threads
 
 

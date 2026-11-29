@@ -28,10 +28,8 @@ news_feeds = [           # "/news" gossip: the relay fetches these RSS feeds (ne
     { name = "CNA", url = "https://www.channelnewsasia.com/rssfeeds/8395986" },
     { name = "Straits Times", url = "https://www.straitstimes.com/news/singapore/rss.xml" },
 ]
-host_character = "Kaypoh"   # who posts /news and the bare /debate hint
-ask_default = "Kaypoh"   # "/ask <question>": the local claude CLI searches the web; this character retells it
 boss_name = "Boss"       # first name of the owner, used in fixed lines; put the real one in config.local.toml
-ask_allowed_user_ids = [] # only these Telegram user IDs may use /ask (the boss)
+ask_allowed_user_ids = [] # only these Telegram user IDs may use /ask (the boss); Kaypoh answers it: the local claude CLI searches the web
 ask_per_day = 5          # across all groups; resets at local midnight
 ask_timeout_s = 90
 ask_model = "claude-sonnet-5-5"
@@ -40,8 +38,6 @@ ask_claude_path = "" # exact claude path; "" = find "claude" on PATH
 memory = true            # characters keep notes about the humans, updated every memory_every human messages
 memory_every = 50        # per group; costs one call per character each time
 memory_buffer_max = 200  # chat lines kept per group for the next notes update; oldest dropped beyond this
-polls = true             # Kaypoh may end a reply with a poll marker; the relay posts it as a poll
-polls_per_day = 2        # per group
 daily_events = true      # each character gets one line from events/<id>.txt per day ("Today for you: ...")
 
 # One block per character. "id" names the files: personas/<id>.md and
@@ -55,7 +51,6 @@ id = "kaypoh"
 name = "Kaypoh"
 aliases = ["Kaypoh"]
 reaction_emojis = ["👀", "😱", "🤩", "🤔"]
-polls = true
 ask_wait_lines = [
     "Wait ah, I go find out 👀",
     "Hold on, asking my sources",

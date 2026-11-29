@@ -22,27 +22,15 @@ ASK_MAX_FACTS = 1500
 
 
 def parse_ask(text, bots):
-    """'/ask [character] <question>' (also '/ask@<one of our bots> ...').
+    """'/ask <question>' (also '/ask@<one of our bots> ...'; any of our bots' handles works).
 
-    Returns None when the text is not an ask command, else (bot or None, question).
-    A character alias as the first word wins over the @bot name; None means use the default.
-    The question is "" for a bare '/ask'."""
+    Returns None when the text is not an ask command, else the question ("" for a bare '/ask')."""
     m = re.match(r"/ask(?:@(\w+))?(?:\s+(\S.*))?$", text.strip(), re.IGNORECASE | re.DOTALL)
     if not m:
         return None
-    tagged = None
-    if m.group(1):
-        tagged = next((b for b in bots if b.username.lower() == m.group(1).lower()), None)
-        if tagged is None:
-            return None
-    question = " ".join((m.group(2) or "").split())
-    for bot in bots:
-        for alias in bot.aliases:
-            pattern = r"\s+".join(re.escape(part) for part in alias.split())
-            found = re.match(rf"{pattern}(?!\w)\s*(.*)$", question, re.IGNORECASE)
-            if found:
-                return bot, found.group(1)[:500]
-    return tagged, question[:500]
+    if m.group(1) and m.group(1).lower() not in {b.username.lower() for b in bots}:
+        return None
+    return " ".join((m.group(2) or "").split())[:500]
 
 
 def ask_system_prompt(today):
@@ -105,29 +93,29 @@ def ask_instruction(facts):
 class AskMixin:
     """Relay methods for /ask."""
 
-    def start_ask(self, chat_id, user_id, bot, question):
-        """Called with the lock held. Posts one fixed line, or starts the search in its own thread."""
-        default = self.bot_named(self.ask_default)
-        bot = bot or default
+    def start_ask(self, chat_id, user_id, question):
+        """Called with the lock held. Kaypoh posts one fixed line, or starts the search in its own thread."""
+        kaypoh = self.kaypoh
         if not question:  # anyone gets the usage hint, so nobody types a bare /ask twice
-            self.say_fixed(default, chat_id, ASK_HINT)
+            self.say_fixed(kaypoh, chat_id, ASK_HINT)
         elif user_id not in self.ask_allowed:
-            self.say_fixed(default, chat_id, ASK_NOT_ALLOWED_LINE.format(boss=self.boss_name))
+            self.say_fixed(kaypoh, chat_id, ASK_NOT_ALLOWED_LINE.format(boss=self.boss_name))
         elif self.budget.is_closed(chat_id):
-            self.say_fixed(self.kaypoh, chat_id, self.kaypoh.closed_line)
+            self.say_fixed(kaypoh, chat_id, kaypoh.closed_line)
         elif self.asking:
-            self.say_fixed(bot, chat_id, ASK_BUSY_LINE)
+            self.say_fixed(kaypoh, chat_id, ASK_BUSY_LINE)
         elif self.ask_counts.get("all") >= self.ask_per_day:
-            self.say_fixed(bot, chat_id, ASK_CAP_LINE)
+            self.say_fixed(kaypoh, chat_id, ASK_CAP_LINE)
         else:
             self.asking = True
             self.ask_counts.add("all")
-            log.info("Chat %s | ask starts, answered by %s", chat_id, bot.name)
-            self.say_fixed(bot, chat_id, self.rng.choice(self.kaypoh.ask_wait_lines))
-            threading.Thread(target=self.run_ask, args=(chat_id, bot, question), daemon=True).start()
+            log.info("Chat %s | ask starts", chat_id)
+            self.say_fixed(kaypoh, chat_id, self.rng.choice(kaypoh.ask_wait_lines))
+            threading.Thread(target=self.run_ask, args=(chat_id, question), daemon=True).start()
 
-    def run_ask(self, chat_id, bot, question):
-        """Search with the CLI (no lock held), then the character retells the answer."""
+    def run_ask(self, chat_id, question):
+        """Search with the CLI (no lock held), then Kaypoh retells the answer."""
+        bot = self.kaypoh
         facts = ""
         try:
             claude_path = self.ask_claude_path or shutil.which("claude")
