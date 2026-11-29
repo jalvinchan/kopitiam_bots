@@ -271,7 +271,7 @@ def test_instruction_reaches_the_prompt(monkeypatch):
     relay, _ = make_relay(monkeypatch, {})
     seen = []
     relay.complete = lambda model, system, prompt: seen.append(prompt) or "hi"
-    relay.generate(SimpleNamespace(id="auntie", name="Auntie", model="m", persona="p"), -1, "The chat has been quiet; start a conversation.")
+    relay.generate(SimpleNamespace(id="auntie", name="Auntie", model="m", persona="p", text_emojis=()), -1, "The chat has been quiet; start a conversation.")
     assert "next message. The chat has been quiet; start a conversation. Reply with" in seen[0]
 
 

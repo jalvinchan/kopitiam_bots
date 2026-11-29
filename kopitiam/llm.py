@@ -2,7 +2,7 @@
 
 from zoneinfo import ZoneInfo
 
-from .characters import clean_reply, format_now, pick_event
+from .characters import clean_reply, enforce_emoji, format_now, pick_event
 from .state import members_line, notes_line
 
 
@@ -48,7 +48,7 @@ class LlmMixin:
             f"Write {bot.name}'s next message. {instruction + ' ' if instruction else ''}Reply with the message text only."
         )
         text = self.complete(bot.model, self.system_prompt(bot), prompt)
-        return clean_reply(text, bot.name) or None
+        return enforce_emoji(clean_reply(text, bot.name), bot.text_emojis) or None
 
     def complete_deepseek(self, model, system, prompt, max_tokens=None):
         resp = self.llm.post(

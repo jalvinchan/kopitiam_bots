@@ -36,7 +36,7 @@ def test_event_line_goes_in_the_request_not_the_system_prompt(monkeypatch):
     relay, _ = make_relay(monkeypatch, {})
     seen = []
     relay.complete = lambda model, system, prompt: seen.append((system, prompt)) or "hi"
-    bot = SimpleNamespace(id="auntie", name="Auntie", model="m", persona="persona", events=("kaya ran out",))
+    bot = SimpleNamespace(id="auntie", name="Auntie", model="m", persona="persona", text_emojis=(), events=("kaya ran out",))
     relay.generate(bot, -1)
     system, prompt = seen[0]
     assert "today for you: kaya ran out\nCurrent time" in prompt
@@ -134,3 +134,27 @@ def test_kaypoh_does_not_use_my_friends_friend_as_a_catchphrase():
     assert "my friend's friend" in persona and "rarely" in persona.split("my friend's friend")[0].splitlines()[-1]
     catchphrases = next(l for l in persona.splitlines() if l.startswith("- Catchphrases"))
     assert "friend's friend" not in catchphrases
+
+
+def test_enforce_emoji_removes_foreign_emoji_and_keeps_at_most_one():
+    from kopitiam.characters import enforce_emoji
+
+    assert enforce_emoji("wah 😏 really", ["👀"]) == "wah really"
+    assert enforce_emoji("wah 👀😱 really 👀", ["👀", "😱"]) == "wah 👀 really"
+    assert enforce_emoji("no emoji here", ["👀"]) == "no emoji here"
+    assert enforce_emoji("Aiyo 😂 eat more 💅", []) == "Aiyo eat more"
+    assert enforce_emoji("love it ❤️", ["❤"]) == "love it ❤️"  # a variation selector does not matter
+
+
+def test_generate_enforces_the_characters_own_emoji(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {})
+    relay.complete = lambda model, system, prompt: "hmm 😏 ok 👀"
+    assert relay.generate(K, -1) == "hmm ok 👀"
+    assert relay.generate(A, -1) == "hmm ok"
+
+
+def test_every_character_has_text_emojis_matching_its_persona():
+    import tomllib
+    config = tomllib.loads((Path(__file__).parent.parent / "config.toml").read_text(encoding="utf-8"))
+    by_id = {c["id"]: c["text_emojis"] for c in config["characters"]}
+    assert by_id == {"kaypoh": ["👀", "😱", "🤭"], "auntie": [], "ahlian": ["💅", "🙄", "😌", "✨"]}

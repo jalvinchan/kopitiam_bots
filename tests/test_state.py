@@ -39,7 +39,7 @@ def test_rename_updates_member_and_prompt_lists_members(monkeypatch):
     relay.members[-1] = {"7": "Ali"}
     relay.members[-1]["7"] = "Jacob"  # same user id, new name
     relay.members[-1]["8"] = "Mei"
-    bot = SimpleNamespace(id="auntie", name="Auntie", model="m", persona="persona")
+    bot = SimpleNamespace(id="auntie", name="Auntie", model="m", persona="persona", text_emojis=())
     relay.generate(bot, -1)
     system, prompt = seen[0]
     assert "People in this group: Jacob, Mei\nCurrent time" in prompt

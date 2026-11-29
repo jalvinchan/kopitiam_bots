@@ -51,6 +51,7 @@ id = "kaypoh"
 name = "Kaypoh"
 aliases = ["Kaypoh"]
 reaction_emojis = ["👀", "😱", "🤩", "🤔"]
+text_emojis = ["👀", "😱", "🤭"]  # the relay removes any other emoji, and keeps at most one per message
 ask_wait_lines = [
     "Wait ah, I go find out 👀",
     "Hold on, asking my sources",
@@ -66,6 +67,7 @@ id = "auntie"
 name = "Auntie"
 aliases = ["Auntie", "Aunty"]
 reaction_emojis = ["👍", "❤", "🙏", "🥱"]
+text_emojis = []
 busy_line = "Wait lah, finish this one first. One debate at a time."
 refuse_line = "Aiyo, not enough energy left today for a debate. Tomorrow come, we fight properly."
 closed_line = "Stall closed already for today. Go eat proper dinner, tomorrow come again."
@@ -76,5 +78,6 @@ id = "ahlian"
 name = "Ah Lian"
 aliases = ["Ah Lian", "Ahlian"]
 reaction_emojis = ["💅", "🤡", "😭", "🤣", "🔥"]
+text_emojis = ["💅", "🙄", "😌", "✨"]
 closed_line = "Closed for today, babes. Beauty sleep. Tomorrow 💅"
 failed_line = "Wait, my phone died for a sec. Again?"

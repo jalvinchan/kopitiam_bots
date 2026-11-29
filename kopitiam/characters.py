@@ -22,6 +22,7 @@ class Bot:
     username: str = ""
     bot_id: int = 0
     reaction_emojis: tuple = ()
+    text_emojis: tuple = ()  # the only emoji this character may use inside a message
     events: tuple = ()
     ask_wait_lines: tuple = ()
     busy_line: str = "Wait lah, we already debating one thing!"
@@ -55,6 +56,7 @@ def load_bots(config, default_model):
                 token=token,
                 aliases=tuple(c.get("aliases", [c["name"]])),
                 reaction_emojis=tuple(c.get("reaction_emojis", [])),
+                text_emojis=tuple(c.get("text_emojis", [])),
                 events=events,
                 ask_wait_lines=tuple(c.get("ask_wait_lines", [])),
                 busy_line=c.get("busy_line", Bot.busy_line),
@@ -76,6 +78,25 @@ def clean_reply(text, name):
     text = text.strip()
     text = re.sub(rf"^{re.escape(name)}\s*:\s*", "", text, flags=re.IGNORECASE)
     return text[:1000].strip()
+
+
+EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2190-\u21FF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF]\uFE0F?")
+
+
+def enforce_emoji(text, allowed):
+    """Remove every emoji that is not in `allowed`, and keep only the first remaining one."""
+    allowed = {e.replace("\uFE0F", "") for e in allowed}
+    kept = []
+
+    def decide(match):
+        emoji = match.group().replace("\uFE0F", "")
+        if emoji in allowed and not kept:
+            kept.append(emoji)
+            return match.group()
+        return ""
+
+    cleaned = EMOJI.sub(decide, text)
+    return re.sub(r"[ \t]{2,}", " ", cleaned).strip()
 
 
 def format_now(now, tz_name):
