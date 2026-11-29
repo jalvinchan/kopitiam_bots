@@ -11,9 +11,10 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from .characters import parse_poll, reply_label
-from .commands import (
-    CommandsMixin, DEBATE_HINT, parse_ask, parse_debate, parse_news, run_claude,
-)
+from .ask import AskMixin, parse_ask, run_claude
+from .debate import DEBATE_HINT, DebateMixin, parse_debate
+from .menu import MenuMixin
+from .news import NewsMixin, parse_news
 from .config import STATE_PATH
 from .llm import LlmMixin
 from .routing import (
@@ -26,7 +27,7 @@ from .telegram import TelegramError
 log = logging.getLogger("kopitiam")
 
 
-class Relay(CommandsMixin, LlmMixin, MemoryMixin):
+class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
     def __init__(self, config, bots, provider, api_key, state_path=STATE_PATH):
         s = config["settings"]
         self.allowed = set(s["allowed_chat_ids"])
@@ -301,6 +302,12 @@ class Relay(CommandsMixin, LlmMixin, MemoryMixin):
             save_state(self.state_path, self.history, self.members, self.notes, self.counts)
         except OSError as e:
             log.warning("Cannot save state: %s", type(e).__name__)
+
+    def say_fixed(self, bot, chat_id, text):
+        """Post a ready-made line (no LLM call) and keep it in the history."""
+        self.send(bot, chat_id, text)
+        self.history.add(chat_id, bot.name, text)
+        self.save()
 
     def send(self, bot, chat_id, text):
         log.info("Chat %s | %s: %r", chat_id, bot.name, text)
