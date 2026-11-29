@@ -1,13 +1,21 @@
-"""/debate: parsing and the group debate."""
+"""/debate: parsing, the plan of a debate, and running it. Kaypoh and Ah Lian argue, Auntie hosts and judges."""
 
 import logging
 import re
 import threading
+from dataclasses import dataclass
 
 log = logging.getLogger("kopitiam")
 
+DEBATE_ROUNDS = 2
+DEBATE_CALLS = DEBATE_ROUNDS * 2 + 1  # four argument lines and one verdict
+MAX_SIDE_CHARS = 60
 
-DEBATE_HINT = "Debate what? Type /debate kopi vs teh lah 😏"
+DEBATE_HINT = "Debate what? Type like this: /debate kopi vs teh"
+DEBATE_OPENING = "Okay, {a} says {x}, {b} says {y}. Two rounds, then you all vote. Start!"
+DEBATE_OPENING_NO_SIDES = "Okay, {a} says yes, {b} says no. Two rounds. Start!"
+
+SIDES_SPLIT = re.compile(r"\s+vs\.?\s+|\s+or\s+|\s*/\s*", re.IGNORECASE)
 
 
 def parse_debate(text, usernames):
@@ -20,38 +28,92 @@ def parse_debate(text, usernames):
     return " ".join((m.group(2) or "").split())[:200]
 
 
+def parse_sides(topic):
+    """('kopi', 'teh') for 'kopi vs teh' (also 'or' and '/'), or None when the topic has no two sides."""
+    parts = [p.strip(" ?!.,") for p in SIDES_SPLIT.split(topic, maxsplit=1)]
+    if len(parts) != 2 or not all(parts) or any(len(p) > MAX_SIDE_CHARS for p in parts):
+        return None
+    return parts[0], parts[1]
+
+
+@dataclass
+class DebatePlan:
+    opening: str  # Auntie's fixed opening line
+    turns: list  # [(bot, instruction)] for Kaypoh and Ah Lian, in order
+    verdict: tuple  # (bot, instruction) for Auntie
+    poll: tuple  # (question, options), or None when the topic has no two sides
+
+
+def turn_instruction(topic, side, round_no, first):
+    follow = "Open with your case." if first else "Answer the other one's last line."
+    return (
+        f"We are in a debate on this topic: {topic}. Your side: {side}. This is round {round_no} of {DEBATE_ROUNDS}. "
+        f"{follow} Argue only your own side, never the other one. Keep it to one or two short lines."
+    )
+
+
+def build_plan(topic, kaypoh, ahlian, auntie, rng):
+    """The whole debate as data. With two sides, a coin toss gives one side to each of Kaypoh and Ah Lian."""
+    sides = parse_sides(topic)
+    if sides:
+        pair = [kaypoh, ahlian]
+        rng.shuffle(pair)
+        a, b = pair
+        x, y = sides
+        side_text = {a.id: f'"{x}" (the other one has "{y}")', b.id: f'"{y}" (the other one has "{x}")'}
+        opening = DEBATE_OPENING.format(a=a.name, b=b.name, x=x, y=y)
+        pair_text = f"{a.name} had {x}, {b.name} had {y}"
+        question = x[:1].upper() + x[1:] + f" or {y}?"
+        poll = (question, [x, y])
+    else:
+        side_text = {kaypoh.id: f'FOR "{topic}"', ahlian.id: f'AGAINST "{topic}"'}
+        opening = DEBATE_OPENING_NO_SIDES.format(a=kaypoh.name, b=ahlian.name)
+        pair_text = f"{kaypoh.name} was for it, {ahlian.name} was against it"
+        poll = None
+    turns = []
+    for round_no in range(1, DEBATE_ROUNDS + 1):
+        for bot in (kaypoh, ahlian):
+            turns.append((bot, turn_instruction(topic, side_text[bot.id], round_no, first=not turns)))
+    verdict = (
+        auntie,
+        f"You are the host and judge of the debate on: {topic}. {pair_text}. "
+        "Give your verdict in one or two short lines: who argued better, or a draw. Be fair and in character.",
+    )
+    return DebatePlan(opening, turns, verdict, poll)
+
+
 class DebateMixin:
     """Relay methods for /debate."""
 
     def start_debate(self, chat_id, topic):
-        """Called with the lock held. Starts a debate in its own thread, or answers with one canned line."""
-        speaker = self.rng.choice(self.bots)
+        """Called with the lock held. Auntie opens a debate and it runs in its own thread, or she says one fixed line."""
+        auntie = self.auntie
         if self.budget.is_closed(chat_id):
-            self.say_fixed(self.auntie, chat_id, self.auntie.closed_line)
+            self.say_fixed(auntie, chat_id, auntie.closed_line)
         elif chat_id in self.debating:
-            self.say_fixed(speaker, chat_id, speaker.busy_line)
-        elif self.budget.remaining(chat_id) < self.debate_rounds * len(self.bots):
-            self.say_fixed(speaker, chat_id, speaker.refuse_line)
+            self.say_fixed(auntie, chat_id, auntie.busy_line)
+        elif self.budget.remaining(chat_id) < DEBATE_CALLS:
+            self.say_fixed(auntie, chat_id, auntie.refuse_line)
         else:
             self.debating.add(chat_id)
+            plan = build_plan(topic, self.kaypoh, self.ahlian, auntie, self.rng)
             log.info("Chat %s | debate starts: %r", chat_id, topic)
-            threading.Thread(target=self.run_debate, args=(chat_id, topic), daemon=True).start()
+            self.say_fixed(auntie, chat_id, plan.opening)
+            threading.Thread(target=self.run_debate, args=(chat_id, plan), daemon=True).start()
 
-    def run_debate(self, chat_id, topic):
-        """Each round, every character speaks once in turn. Takes the lock one line at a time so chat goes on."""
+    def run_debate(self, chat_id, plan):
+        """Four argument lines, then Auntie's verdict and, for a two-sided topic, her poll.
+        Takes the lock one line at a time so chat goes on."""
         try:
-            for round_no in range(1, self.debate_rounds + 1):
-                for bot in self.bots:
-                    instruction = (
-                        f"We are in a debate on this topic: {topic}. This is round {round_no} of {self.debate_rounds}. "
-                        "Take your own side as your character and answer what the others said. Keep it to one or two short lines."
-                    )
-                    with self.lock:
-                        self.reply(bot, chat_id, instruction, direct=True)
-            judge = next((b for b in self.bots if b.polls), None)
-            if judge:
+            for bot, instruction in plan.turns + [plan.verdict]:
                 with self.lock:
-                    self.send_poll(judge, chat_id, "Who won?", [b.name for b in self.bots])
+                    if self.budget.is_closed(chat_id):
+                        break  # the cap came midway: no more lines, and no poll without a verdict
+                    self.reply(bot, chat_id, instruction, direct=True)
+            else:
+                if plan.poll:
+                    with self.lock:
+                        self.send_poll(self.auntie, chat_id, *plan.poll)
         except Exception as e:
             log.warning("Debate error: %s", type(e).__name__)
         finally:

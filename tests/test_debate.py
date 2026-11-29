@@ -3,7 +3,7 @@
 import pytest
 from types import SimpleNamespace
 from datetime import datetime, timedelta
-from kopitiam.debate import DEBATE_HINT, parse_debate
+from kopitiam.debate import DEBATE_HINT, build_plan, parse_debate, parse_sides
 from helpers import K, A, L, BOTS, USERNAMES, debate_relay, debate_update
 
 
@@ -19,51 +19,125 @@ def test_parse_debate():
     assert parse_debate("/debatexyz kopi", USERNAMES) is None
 
 
-def test_debate_runs_three_rounds_in_turn_then_who_won_poll(monkeypatch):
-    K.polls = True
+def plan_for(topic, seed=1):
+    import random
+    return build_plan(topic, K, L, A, random.Random(seed))
+
+
+def test_parse_sides():
+    assert parse_sides("kopi vs teh") == ("kopi", "teh")
+    assert parse_sides("Kopi VS. teh?") == ("Kopi", "teh")
+    assert parse_sides("kopi or teh") == ("kopi", "teh")
+    assert parse_sides("kopi/teh") == ("kopi", "teh")
+    assert parse_sides("pineapple on pizza") is None
+    assert parse_sides("kopi vs ") is None
+    assert parse_sides("x vs " + "y" * 61) is None
+
+
+def test_two_sided_plan_gives_each_arguer_one_side_and_repeats_it_every_turn():
+    plan = plan_for("kopi vs teh")
+    sides = {}
+    for bot, instruction in plan.turns:
+        assert "kopi vs teh" in instruction and "round " in instruction and "Argue only your own side" in instruction
+        own = instruction.split("Your side: ")[1].split(" (the other")[0]
+        sides.setdefault(bot.name, set()).add(own)
+    assert [b.name for b, _ in plan.turns] == ["Kaypoh", "Ah Lian", "Kaypoh", "Ah Lian"]
+    assert all(len(v) == 1 for v in sides.values()) and sides["Kaypoh"] != sides["Ah Lian"]
+    assert {next(iter(v)) for v in sides.values()} == {'"kopi"', '"teh"'}
+    assert "Open with your case" in plan.turns[0][1] and "Answer the other one's last line" in plan.turns[1][1]
+    assert "Answer the other one's last line" in plan.turns[3][1]
+
+
+def test_opening_names_who_has_which_side_and_sides_are_random():
+    openings = {plan_for("kopi vs teh", seed).opening for seed in range(20)}
+    assert openings == {
+        "Okay, Kaypoh says kopi, Ah Lian says teh. Two rounds, then you all vote. Start!",
+        "Okay, Ah Lian says kopi, Kaypoh says teh. Two rounds, then you all vote. Start!",
+    }
+    plan = plan_for("kopi vs teh")
+    kaypoh_side = plan.turns[0][1].split("Your side: ")[1].split(" (")[0].strip('"')
+    assert f"Kaypoh says {kaypoh_side}" in plan.opening  # the opening and the turns agree
+
+
+def test_two_sided_plan_ends_with_aunties_verdict_and_a_poll_of_the_two_sides():
+    plan = plan_for("kopi vs teh")
+    assert plan.verdict[0] is A and "host and judge" in plan.verdict[1] and "kopi vs teh" in plan.verdict[1]
+    assert plan.poll == ("Kopi or teh?", ["kopi", "teh"])
+
+
+def test_one_sided_plan_is_for_against_and_has_no_poll():
+    plan = plan_for("pineapple on pizza")
+    assert plan.opening == "Okay, Kaypoh says yes, Ah Lian says no. Two rounds. Start!"
+    assert [b.name for b, _ in plan.turns] == ["Kaypoh", "Ah Lian", "Kaypoh", "Ah Lian"]
+    assert 'FOR "pineapple on pizza"' in plan.turns[0][1] and 'AGAINST "pineapple on pizza"' in plan.turns[1][1]
+    assert plan.poll is None and plan.verdict[0] is A
+
+
+def test_debate_runs_two_rounds_then_verdict_then_poll_for_two_sides(monkeypatch):
     relay, calls = debate_relay(monkeypatch)
     prompts = []
     relay.complete = lambda model, system, prompt: prompts.append(prompt) or "my side"
     relay.debating.add(-1)
-    relay.run_debate(-1, "kopi vs teh")
-    speakers = [n for n, m, _ in calls if m == "sendMessage"]
-    assert speakers == ["Kaypoh", "Auntie", "Ah Lian"] * 3
-    assert relay.budget.calls[-1] == 9
-    assert "round 1 of 3" in prompts[0] and "round 3 of 3" in prompts[-1] and "kopi vs teh" in prompts[0]
-    assert prompts[-1].count("my side") >= 8  # sees the debate so far
-    name, method, poll = calls[-1]
-    assert (name, method) == ("Kaypoh", "sendPoll")
-    assert poll["question"] == "Who won?" and [o["text"] for o in poll["options"]] == ["Kaypoh", "Auntie", "Ah Lian"]
+    relay.run_debate(-1, plan_for("kopi vs teh"))
+    assert [(n, m) for n, m, _ in calls] == [("Kaypoh", "sendMessage"), ("Ah Lian", "sendMessage")] * 2 + [("Auntie", "sendMessage"), ("Auntie", "sendPoll")]
+    assert relay.budget.calls[-1] == 5
+    assert "round 1 of 2" in prompts[0] and "round 2 of 2" in prompts[3] and "host and judge" in prompts[4]
+    poll = calls[-1][2]
+    assert poll["question"] == "Kopi or teh?" and [o["text"] for o in poll["options"]] == ["kopi", "teh"]
     assert -1 not in relay.debating
 
 
-def test_debate_command_starts_one_and_second_gets_wait_line(monkeypatch):
+def test_one_sided_debate_posts_no_poll(monkeypatch):
+    relay, calls = debate_relay(monkeypatch)
+    relay.complete = lambda model, system, prompt: "ok"
+    relay.run_debate(-1, plan_for("pineapple on pizza"))
+    assert [m for _, m, _ in calls] == ["sendMessage"] * 5
+
+
+def test_debate_stops_when_the_cap_is_reached_midway(monkeypatch):
+    relay, calls = debate_relay(monkeypatch, daily_call_cap=2)
+    relay.complete = lambda model, system, prompt: "ok"
+    relay.run_debate(-1, plan_for("kopi vs teh"))
+    assert [n for n, _, _ in calls] == ["Kaypoh", "Ah Lian"]  # then it stops: no more calls, no poll
+    assert relay.budget.calls[-1] == 2 and relay.debating == set()
+
+
+def test_debate_turn_that_fails_says_the_failed_line(monkeypatch):
+    relay, calls = debate_relay(monkeypatch)
+    relay.complete = lambda model, system, prompt: (_ for _ in ()).throw(RuntimeError("down"))
+    relay.run_debate(-1, plan_for("pineapple on pizza"))
+    assert [p["text"] for _, m, p in calls if m == "sendMessage"][:2] == ["kaypoh failed", "ahlian failed"]
+
+
+def test_debate_command_auntie_opens_then_runs_and_second_gets_her_wait_line(monkeypatch):
     relay, calls = debate_relay(monkeypatch)
     started = []
-    monkeypatch.setattr(relay, "run_debate", lambda chat_id, topic: started.append(topic))  # stays "running"
+    monkeypatch.setattr("threading.Thread", lambda target, args, daemon: SimpleNamespace(start=lambda: started.append(args)))
     relay.handle_update(debate_update(1, "/debate kopi vs teh"), K)
-    assert relay.debating == {-1} and calls == []
+    assert relay.debating == {-1} and len(started) == 1 and started[0][1].poll is not None
+    assert [(n, m) for n, m, _ in calls] == [("Auntie", "sendMessage")] and "Two rounds, then you all vote" in calls[0][2]["text"]
     relay.handle_update(debate_update(2, "/debate@auntie_bot teh vs kopi"), K)
-    assert [(m, p["text"]) for _, m, p in calls] == [("sendMessage", "wait lah")]
+    assert [(n, p["text"]) for n, _, p in calls][1:] == [("Auntie", "wait lah")]
 
 
-def test_bare_debate_gets_one_fixed_hint_from_kaypoh(monkeypatch):
+def test_bare_debate_gets_one_fixed_hint_from_auntie(monkeypatch):
     relay, calls = debate_relay(monkeypatch)
     relay.complete = lambda *a: pytest.fail("no LLM call expected")
     relay.handle_update(debate_update(1, "/debate"), K)
-    assert [(n, m, p["text"]) for n, m, p in calls] == [("Kaypoh", "sendMessage", DEBATE_HINT)]
+    assert [(n, m, p["text"]) for n, m, p in calls] == [("Auntie", "sendMessage", DEBATE_HINT)]
+    assert DEBATE_HINT == "Debate what? Type like this: /debate kopi vs teh"
     assert relay.debating == set()
 
 
-def test_debate_refused_when_fewer_than_nine_calls_left(monkeypatch):
+def test_debate_refused_when_fewer_than_five_calls_left(monkeypatch):
     relay, calls = debate_relay(monkeypatch)
-    monkeypatch.setattr(relay, "run_debate", lambda chat_id, topic: None)
-    relay.budget.calls[-1] = relay.budget.daily_cap - 8
+    monkeypatch.setattr(relay, "run_debate", lambda chat_id, plan: None)
+    relay.budget.calls[-1] = relay.budget.daily_cap - 4
     relay.handle_update(debate_update(1, "/debate kopi vs teh"), K)
     assert relay.debating == set()
-    assert [p["text"] for _, _, p in calls] == ["too tired"]
-    assert relay.budget.calls[-1] == relay.budget.daily_cap - 8  # the refusal costs no call
-    relay.budget.calls[-1] = relay.budget.daily_cap - 9
+    assert [(n, p["text"]) for n, _, p in calls] == [("Auntie", "too tired")]
+    assert relay.budget.calls[-1] == relay.budget.daily_cap - 4  # the refusal costs no call
+    relay.budget.calls[-1] = relay.budget.daily_cap - 5
     relay.handle_update(debate_update(2, "/debate teh"), K)
     assert relay.debating == {-1}
 

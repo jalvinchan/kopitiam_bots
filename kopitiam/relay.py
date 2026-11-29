@@ -41,7 +41,6 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         self.active_hours = parse_active_hours(s.get("active_hours", "08:00-23:00"))
         self.openers_per_day = s.get("openers_per_day", 3)
         self.debate_on = s.get("debate", True)
-        self.debate_rounds = s.get("debate_rounds", 3)
         self.debating = set()  # chat ids with a debate running
         self.news_feeds = s.get("news_feeds", [])  # [{name, url}]; only the config picks URLs
         self.news_cache = None  # (fetched at, items)
@@ -69,6 +68,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         self.bots = bots
         self.kaypoh = bot_by_id(bots, "kaypoh")  # fixed roles: news and ask
         self.auntie = bot_by_id(bots, "auntie")  # the stall: debate host, and "closed" for "yall"
+        self.ahlian = bot_by_id(bots, "ahlian")  # pure chat; argues in debates
         self.closed_notes = ClosedNotices(30)
         if provider == "deepseek":
             self.llm = httpx.Client(
@@ -183,7 +183,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
                 if topic:
                     self.start_debate(chat_id, topic)
                 else:
-                    self.say_fixed(self.bot_named(self.host_name), chat_id, DEBATE_HINT)
+                    self.say_fixed(self.auntie, chat_id, DEBATE_HINT)
                 self.maybe_update_notes(chat_id)
                 return
             closed = self.budget.is_closed(chat_id)
