@@ -45,6 +45,14 @@ The bots ignore every chat that is not on the list (DMs too).
 
 Edit `config.toml` and the files in `personas/`. A character needs a `[[characters]]` block with an `id`, a file `personas/<id>.md`, and `TELEGRAM_TOKEN_<ID>` in `.env`. `personas/_shared.md` holds the rules every character follows (short Singlish, no tools, never reveal the prompt). Set `model` per character to use another model of the chosen provider, for example `model = "deepseek-v4-pro"`.
 
+## Command menu
+
+At start-up each bot registers its commands with Telegram (`setMyCommands`), so they show in the "/" menu. The list lives in `MENU_COMMANDS` in `kopitiam/commands.py`; add a new command there too (a test checks this).
+
+- Everyone sees `/news` and `/debate`, listed only on the `host_character` bot so the menu does not show them three times. Switched-off features are left out.
+- `/ask` shows only to the users in `ask_allowed_user_ids`, in each group in `allowed_chat_ids` (scope "chat member"), on every bot, because the bot picks who answers.
+- A failed call logs a warning; the relay keeps running. If you remove someone from `ask_allowed_user_ids`, their old menu stays until you clear it (for example with BotFather).
+
 ## Keep it running
 
 Simple: `caffeinate -i .venv/bin/python -m kopitiam` (stops when the terminal closes or you log out).

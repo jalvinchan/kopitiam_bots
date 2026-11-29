@@ -39,6 +39,7 @@ def main():
         me = relay.api[bot.id].call("getMe")
         bot.username, bot.bot_id = me["username"], me["id"]
         log.info("%s is @%s", bot.name, bot.username)
+    relay.register_commands()
     if not relay.allowed:
         log.info("allowed_chat_ids is empty: add the bots to a group, send a message, read the chat id here.")
 
