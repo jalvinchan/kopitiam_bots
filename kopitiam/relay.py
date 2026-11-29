@@ -56,6 +56,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         self.http = httpx.Client(timeout=10, follow_redirects=True, headers={"User-Agent": "kopitiam-relay"})
         self.memory_on = s.get("memory", True)
         self.memory_every = s.get("memory_every", 50)
+        self.memory_max_lines = s.get("memory_max_lines", 30)
         self.events_on = s.get("daily_events", True)
         self.reactions_on = s.get("reactions", True)
         self.reaction_chance = s.get("reaction_chance", 0.15)

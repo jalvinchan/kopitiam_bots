@@ -9,7 +9,7 @@ from pathlib import Path
 
 log = logging.getLogger("kopitiam")
 
-NOTES_MAX_TOKENS = 400  # ten note lines; replies are capped lower by max_tokens in config.toml
+NOTES_MAX_TOKENS = 1200  # thirty note lines; replies are capped lower by max_tokens in config.toml
 
 
 class History:
@@ -97,7 +97,7 @@ def members_line(names):
     return f"People in this group: {', '.join(names.values())}\n" if names else ""
 
 
-def parse_notes(text, max_lines=10, max_line=200):
+def parse_notes(text, max_lines, max_line=200):
     """Turn a model answer into at most `max_lines` short note lines (bullets and numbers removed)."""
     lines = (re.sub(r"^\s*(?:[-*\u2022]|\d+[.)])\s*", "", raw).strip() for raw in text.splitlines())
     return [line[:max_line] for line in lines if line][:max_lines]
@@ -132,14 +132,16 @@ class MemoryMixin:
                 f"{members_line(self.members.get(chat_id, {}))}"
                 f"{notes_line(old) or 'You have no notes about people yet.' + chr(10)}\n"
                 f"Update your notes about the human friends in this group, as {bot.name}. "
-                "Write at most 10 short lines, one fact per line, in your own voice. "
+                f"Write at most {self.memory_max_lines} short lines, one fact per line, in your own voice. "
                 "Use only facts that people said in the chat; never guess. "
-                "Drop old or unimportant notes to stay within 10 lines. "
+                f"Drop old or unimportant notes to stay within {self.memory_max_lines} lines. "
                 "Never note anything sensitive: health, home address, or money details. "
                 "Reply with the note lines only."
             )
             try:
-                lines = parse_notes(self.complete(bot.model, self.system_prompt(bot), prompt, max_tokens=NOTES_MAX_TOKENS))
+                lines = parse_notes(
+                    self.complete(bot.model, self.system_prompt(bot), prompt, max_tokens=NOTES_MAX_TOKENS), self.memory_max_lines
+                )
             except Exception as e:
                 log.warning("%s notes error: %s", bot.name, type(e).__name__)
                 continue

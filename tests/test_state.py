@@ -75,11 +75,12 @@ def test_missing_or_broken_state_starts_empty(tmp_path):
 
 def test_parse_notes_cleans_bullets_and_caps_lines():
     raw = "- Ali likes kopi\n* Mei has a dog\n3. Bob hates Mondays\n\n" + "\n".join(f"line {i}" for i in range(20))
-    got = parse_notes(raw)
+    got = parse_notes(raw, 10)
     assert got[:3] == ["Ali likes kopi", "Mei has a dog", "Bob hates Mondays"]
     assert len(got) == 10
-    assert len(parse_notes("x" * 500)[0]) == 200
-    assert parse_notes("  \n ") == []
+    assert len(parse_notes(raw, 30)) == 23  # 3 bullets + 20 lines, under the cap
+    assert len(parse_notes("x" * 500, 10)[0]) == 200
+    assert parse_notes("  \n ", 10) == []
 
 
 def test_notes_line():
@@ -116,6 +117,18 @@ def test_notes_update_every_n_human_messages_and_reach_the_request(monkeypatch):
     relay.generate(A, -1)
     assert "Your notes about people:\n- Ali likes kopi\n- Ali has a cat\nNow: " in prompts[0]
     assert relay.counts[-1] == 3
+
+
+def test_notes_cap_comes_from_config_and_is_named_in_the_prompt(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None}, memory=True, memory_max_lines=4)
+    prompts = []
+    relay.complete = lambda model, system, prompt, **kw: prompts.append(prompt) or "\n".join(f"- fact {i}" for i in range(9))
+    relay.history.add(-1, "Ali", "hello")
+    relay.update_notes(-1)
+    assert "at most 4 short lines" in prompts[0] and "within 4 lines" in prompts[0]
+    assert relay.notes[-1]["auntie"] == [f"fact {i}" for i in range(4)]
+    relay2, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
+    assert relay2.memory_max_lines == 30  # default
 
 
 def test_buffer_fills_with_human_and_bot_lines_and_feeds_notes(monkeypatch):

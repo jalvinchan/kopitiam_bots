@@ -35,6 +35,7 @@ ask_model = "claude-sonnet-5-5"
 ask_run_as = "" # optional macOS user to run the CLI as (see README); "" = run as the relay user
 ask_claude_path = "" # exact claude path; "" = find "claude" on PATH
 memory = true            # characters keep notes about the humans, updated every memory_every human messages
+memory_max_lines = 30   # most note lines a character keeps per group (older notes get dropped to fit)
 memory_every = 50        # per group; costs one call per character each time
 memory_buffer_max = 200  # chat lines kept per group for the next notes update; oldest dropped beyond this
 daily_events = true      # each character gets one line from events/<id>.txt per day ("Today for you: ...")
