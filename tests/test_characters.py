@@ -127,3 +127,10 @@ def test_kaypoh_reply_with_a_poll_marker_is_not_turned_into_a_poll(monkeypatch):
     relay.generate = lambda bot, chat_id, instruction=None: "which one? [poll: Q? | A | B]"
     relay.reply(K, -1)
     assert calls == ["sendMessage"]
+
+
+def test_kaypoh_does_not_use_my_friends_friend_as_a_catchphrase():
+    persona = (Path(__file__).parent.parent / "personas" / "kaypoh.md").read_text(encoding="utf-8")
+    assert "my friend's friend" in persona and "rarely" in persona.split("my friend's friend")[0].splitlines()[-1]
+    catchphrases = next(l for l in persona.splitlines() if l.startswith("- Catchphrases"))
+    assert "friend's friend" not in catchphrases
