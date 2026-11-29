@@ -5,7 +5,7 @@ import pytest
 from types import SimpleNamespace
 from datetime import datetime, timedelta
 from kopitiam.routing import decide_responders, reply_reason, pick_reaction, parse_active_hours, should_open, opener_instruction, chain_targets
-from kopitiam.characters import format_now, reply_label
+from kopitiam.characters import now_line, part_of_day, reply_label
 from helpers import K, A, L, BOTS, FixedRng, names, make_relay, debate_relay, debate_update
 
 
@@ -87,12 +87,27 @@ def test_group_word_in_bot_line_pings_nobody(monkeypatch):
     assert sorted(sent) == ["Ah Lian", "Auntie", "Kaypoh"]  # all three, once each, in random order
 
 
-def test_format_now_with_fixed_clock():
+def test_now_line_and_part_of_day_with_fixed_clock():
     from zoneinfo import ZoneInfo
 
-    fixed = datetime(2026, 11, 28, 22, 22, tzinfo=ZoneInfo("Asia/Singapore"))
-    assert format_now(fixed, "Asia/Singapore") == "Sat 28 Nov 2026, 10.22pm (Singapore)"
-    assert format_now(fixed.replace(hour=0, minute=5), "America/New_York") == "Sat 28 Nov 2026, 12.05am (New York)"
+    sunday = datetime(2026, 11, 29, 13, 5, tzinfo=ZoneInfo("Asia/Singapore"))
+    assert now_line(sunday) == "Now: Sun 13:05, afternoon"
+    hours = {0: "late night", 4: "late night", 5: "morning", 10: "morning", 11: "lunchtime", 12: "lunchtime",
+             13: "afternoon", 17: "afternoon", 18: "evening", 20: "evening", 21: "night", 23: "night"}
+    assert {h: part_of_day(sunday.replace(hour=h)) for h in hours} == hours
+
+
+def test_every_prompt_carries_the_local_time(monkeypatch):
+    from zoneinfo import ZoneInfo
+
+    relay, _ = make_relay(monkeypatch, {})
+    relay.clock = lambda tz: datetime(2026, 11, 29, 23, 40, tzinfo=tz)
+    prompts = []
+    relay.complete = lambda model, system, prompt: prompts.append(prompt) or "hi"
+    relay.generate(K, -1)
+    relay.generate(K, -1, "Some instruction.")
+    assert all("Now: Sun 23:40, night\n" in p for p in prompts)
+    assert "Now:" in open(__import__("kopitiam.characters", fromlist=["HERE"]).HERE / "personas" / "_shared.md").read()
 
 
 def reply_update(quoted):
@@ -394,7 +409,7 @@ def test_prompt_has_names_not_handles_and_the_local_time(monkeypatch):
     relay.generate(K, -1)
     system, prompt = seen[0]
     assert "@" not in system and "Auntie" in system and "Ah Lian" in system
-    assert "Sun 29 Nov 2026, 10.22pm" in prompt
+    assert "Now: Sun 22:22, night" in prompt
 
 
 def test_closed_name_plus_all_gives_the_sign_from_the_named_character(monkeypatch):
@@ -415,3 +430,69 @@ def test_unaddressed_jump_in_that_fails_stays_silent(monkeypatch):
     relay.generate = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down"))
     say(relay, 1, "nobody named here")
     assert calls == []
+
+
+# --- every message gets a sign, even over the per-user rate limit ---
+
+
+def limited_relay(monkeypatch, **extra):
+    relay, calls = debate_relay(monkeypatch, user_msgs_per_min=0, ask_allowed_user_ids=[7], **extra)
+    relay.generate = lambda *a, **k: pytest.fail("no LLM call for a dropped message")
+    return relay, calls
+
+
+def only_reaction(calls, name, emoji="🙊"):
+    assert [(n, m) for n, m, _ in calls] == [(name, "setMessageReaction")]
+    assert calls[0][2]["reaction"] == [{"type": "emoji", "emoji": emoji}]
+
+
+def test_rate_limited_commands_get_a_reaction_from_their_character(monkeypatch):
+    for text, name in (("/ask", "Kaypoh"), ("/ask what is up", "Kaypoh"), ("/debate", "Auntie"), ("/debate kopi vs teh", "Auntie")):
+        relay, calls = limited_relay(monkeypatch)
+        say(relay, 1, text)
+        only_reaction(calls, name)
+        assert relay.debating == set() and not relay.asking
+
+
+def test_rate_limited_news_command_reacts_for_kaypoh(monkeypatch):
+    relay, calls = limited_relay(monkeypatch, news_feeds=[{"name": "N", "url": "u"}])
+    say(relay, 1, "/news")
+    only_reaction(calls, "Kaypoh")
+
+
+def test_rate_limited_reply_to_kaypoh_and_named_character_react(monkeypatch):
+    relay, calls = limited_relay(monkeypatch)
+    say(relay, 1, "haha really meh", reply_to=K)
+    only_reaction(calls, "Kaypoh")
+    relay, calls = limited_relay(monkeypatch)
+    say(relay, 1, "Ah Lian you there?")
+    only_reaction(calls, "Ah Lian")
+
+
+def test_rate_limited_plain_chat_stays_quiet(monkeypatch):
+    relay, calls = limited_relay(monkeypatch)
+    say(relay, 1, "just chatting")
+    assert calls == []
+
+
+def test_rate_limited_reply_seen_only_in_a_late_copy_still_reacts_once(monkeypatch):
+    relay, calls = limited_relay(monkeypatch)
+    msg = debate_update(1, "haha really meh")["message"]
+    relay.handle_update({"message": dict(msg, message_id=101)}, A)  # this poller's copy has no reply info
+    assert calls == []
+    quoted = dict(msg, message_id=102, reply_to_message={"from": {"id": K.bot_id}, "text": "hi"})
+    relay.handle_update({"message": quoted}, K)
+    relay.handle_update({"message": dict(quoted, message_id=103)}, L)
+    only_reaction(calls, "Kaypoh")
+
+
+def test_every_command_gets_a_line_after_the_daily_cap(monkeypatch):
+    relay, calls = debate_relay(monkeypatch, daily_call_cap=3, news_feeds=[{"name": "N", "url": "u"}], ask_allowed_user_ids=[7])
+    relay.budget.calls[-1] = 3
+    for i, text in enumerate(("/debate kopi vs teh", "/news", "/ask hi", "/ask", "/debate"), start=1):
+        say(relay, i, text)
+    assert [(n, p["text"]) for n, _, p in calls] == [
+        ("Auntie", "auntie closed"), ("Kaypoh", "kaypoh closed"), ("Kaypoh", "kaypoh closed"),
+        ("Kaypoh", "Ask what? Type like this: /ask who won the football last night"),
+        ("Auntie", "Debate what? Type like this: /debate kopi vs teh"),  # a bare command shows its hint first
+    ]

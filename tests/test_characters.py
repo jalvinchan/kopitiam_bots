@@ -39,7 +39,7 @@ def test_event_line_goes_in_the_request_not_the_system_prompt(monkeypatch):
     bot = SimpleNamespace(id="auntie", name="Auntie", model="m", persona="persona", text_emojis=(), events=("kaya ran out",))
     relay.generate(bot, -1)
     system, prompt = seen[0]
-    assert "today for you: kaya ran out\nCurrent time" in prompt
+    assert "today for you: kaya ran out\nNow: " in prompt
     assert "kaya" not in system
     relay.events_on = False
     relay.generate(bot, -1)

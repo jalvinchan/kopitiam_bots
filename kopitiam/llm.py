@@ -2,7 +2,7 @@
 
 from zoneinfo import ZoneInfo
 
-from .characters import clean_reply, enforce_emoji, format_now, pick_event
+from .characters import clean_reply, enforce_emoji, now_line, pick_event
 from .state import members_line, notes_line
 
 
@@ -44,7 +44,7 @@ class LlmMixin:
             f"{members_line(self.members.get(chat_id, {}))}"
             f"{notes_line(self.notes.get(chat_id, {}).get(bot.id, []))}"
             f"{self.event_line(bot)}"
-            f"Current time, for reference only; mention it only if asked or clearly relevant: {format_now(self.clock(ZoneInfo(self.timezone)), self.timezone)}\n"
+            f"{now_line(self.now())}\n"
             f"Write {bot.name}'s next message. {instruction + ' ' if instruction else ''}Reply with the message text only."
         )
         text = self.complete(bot.model, self.system_prompt(bot), prompt)

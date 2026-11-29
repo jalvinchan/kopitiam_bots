@@ -27,6 +27,7 @@ from .telegram import TelegramError
 log = logging.getLogger("kopitiam")
 
 SLEEP_EMOJI = "😴"  # reaction in place of a closed line when one was said recently
+RATE_LIMIT_EMOJI = "🙊"  # reaction on a message dropped by the per-user rate limit (⏳ is not in Telegram's reaction list)
 
 
 class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
@@ -151,6 +152,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
 
             if not self.budget.allow_user(sender.get("id")):
                 log.info("Rate limit hit for user %s", sender.get("id"))
+                self.react_rate_limited(record, chat_id, msg["text"], reply_to)
                 return
             if sender.get("id") in self.ask_allowed and sender.get("first_name"):
                 self.boss_names[sender["id"]] = sender["first_name"]
@@ -205,6 +207,26 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
                     record["reactions"].append(reaction)
                     self.try_react(record, chat_id)
 
+    def limited_addressee(self, text, reply_to):
+        """The character a dropped message was for: the owner of its command, or who it names or replies to. Else None."""
+        usernames = [b.username for b in self.bots]
+        if parse_ask(text, self.bots) is not None or (self.news_feeds and parse_news(text, usernames) is not None):
+            return self.kaypoh
+        if self.debate_on and parse_debate(text, usernames) is not None:
+            return self.auntie
+        bots = decide_responders(text, reply_to, self.bots, 0.0, self.rng, self.group_aliases).bots
+        return bots[0] if bots else None
+
+    def react_rate_limited(self, record, chat_id, text, reply_to):
+        """A message over the per-user rate limit gets one reaction from the character it was for, never silence."""
+        record["limited"] = True
+        bot = self.limited_addressee(text, reply_to)
+        if bot is None:
+            return  # a late copy may show a reply to a character
+        record["direct"] = {bot.name}
+        record["reactions"].append((bot, RATE_LIMIT_EMOJI))
+        self.try_react(record, chat_id)
+
     def boss_name(self, chat_id):
         """First name of the /ask boss for fixed lines: seen in their messages, else asked once from Telegram
         (getChatMember through Kaypoh's bot) and cached, else "boss"."""
@@ -253,6 +275,13 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         if poller and msg:
             record["ids"][poller.id] = msg["message_id"]
             self.try_react(record, chat_id)
+        if record.get("limited") and reply_to is not None and not record["direct"]:
+            bot = next((b for b in self.bots if b.bot_id == reply_to), None)
+            if bot:  # the first copy showed no addressee; this one is a reply to a character
+                record["direct"].add(bot.name)
+                record["reactions"].append((bot, RATE_LIMIT_EMOJI))
+                self.try_react(record, chat_id)
+            return
         if record["line"] is None or reply_to is None or record["reply_to"] is not None:
             return
         record["reply_to"] = reply_to

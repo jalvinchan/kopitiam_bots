@@ -99,12 +99,18 @@ def enforce_emoji(text, allowed):
     return re.sub(r"[ \t]{2,}", " ", cleaned).strip()
 
 
-def format_now(now, tz_name):
-    """'Sat 28 Nov 2026, 10.22pm (Singapore)'; `now` is a datetime in that zone."""
-    hour = now.hour % 12 or 12
-    ampm = "am" if now.hour < 12 else "pm"
-    place = tz_name.split("/")[-1].replace("_", " ")
-    return f"{now:%a} {now.day} {now:%b %Y}, {hour}.{now:%M}{ampm} ({place})"
+# (first hour, name) in order; the part of day for an hour is the last entry whose first hour has passed
+DAY_PARTS = [(0, "late night"), (5, "morning"), (11, "lunchtime"), (13, "afternoon"), (18, "evening"), (21, "night")]
+
+
+def part_of_day(now):
+    """'morning', 'lunchtime', 'afternoon', 'evening', 'night' or 'late night' for the hour of `now`."""
+    return [name for first_hour, name in DAY_PARTS if now.hour >= first_hour][-1]
+
+
+def now_line(now):
+    """'Now: Sun 13:05, afternoon'; `now` is a datetime in the group's time zone. Goes in every LLM prompt."""
+    return f"Now: {now:%a %H:%M}, {part_of_day(now)}"
 
 
 def reply_label(name, quoted, bots, max_quote=200):

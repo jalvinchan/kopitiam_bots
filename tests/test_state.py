@@ -42,7 +42,7 @@ def test_rename_updates_member_and_prompt_lists_members(monkeypatch):
     bot = SimpleNamespace(id="auntie", name="Auntie", model="m", persona="persona", text_emojis=())
     relay.generate(bot, -1)
     system, prompt = seen[0]
-    assert "People in this group: Jacob, Mei\nCurrent time" in prompt
+    assert "People in this group: Jacob, Mei\nNow: " in prompt
     assert "Jacob" not in system and "Ali" not in prompt
 
 
@@ -114,7 +114,7 @@ def test_notes_update_every_n_human_messages_and_reach_the_request(monkeypatch):
     assert relay.notes[-1]["auntie"] == ["Ali likes kopi", "Ali has a cat"]
     prompts.clear()
     relay.generate(A, -1)
-    assert "Your notes about people:\n- Ali likes kopi\n- Ali has a cat\nCurrent time" in prompts[0]
+    assert "Your notes about people:\n- Ali likes kopi\n- Ali has a cat\nNow: " in prompts[0]
     assert relay.counts[-1] == 3
 
 

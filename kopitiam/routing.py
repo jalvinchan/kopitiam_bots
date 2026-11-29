@@ -5,6 +5,8 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, time as dtime, timedelta
 
+from .characters import part_of_day
+
 log = logging.getLogger("kopitiam")
 
 
@@ -138,13 +140,14 @@ def should_open(now, last_activity, quiet_hours, active_hours, opened_today, max
 
 def opener_instruction(now):
     """Instruction for a character who starts a chat; hints at what fits the time of day."""
+    part = part_of_day(now)
     if now.weekday() == 4 and now.hour >= 18:
         fit = "It is Friday night: weekend plans or going out fit."
-    elif now.hour < 11:
+    elif part == "morning":
         fit = "It is morning: a morning greeting fits."
-    elif now.hour < 14:
+    elif part == "lunchtime":
         fit = "It is lunchtime: lunch or lunch gossip fits."
-    elif now.hour < 18:
+    elif part == "afternoon":
         fit = "It is afternoon: a tea-time or after-lunch chat fits."
     else:
         fit = "It is evening: dinner or end-of-day chat fits."

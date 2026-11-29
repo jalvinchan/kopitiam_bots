@@ -104,6 +104,8 @@ def format_menu(scopes):
     """Text lines for the "/" menu. `scopes` is [(bot name, scope type, [{command, description}])]."""
     lines = []
     for bot_name, scope, commands in scopes:
+        if not commands:
+            continue  # a bot with no menu adds nothing
         who = "everyone" if scope == "default" else "owner only"
         shown = ", ".join(f"/{c['command']}" for c in commands) or "(none)"
         lines.append(f"  {bot_name} menu for {who}: {shown}")

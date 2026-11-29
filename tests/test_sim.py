@@ -132,4 +132,4 @@ def test_sim_menu_shows_the_list_on_kaypohs_bot_only(monkeypatch):
     sim.menu()
     text = out.getvalue()
     assert text.count("/news - ") == 1 and "Kaypoh menu for everyone: /news, /debate, /ask" in text
-    assert "Auntie menu for everyone: (none)" in text and "Ah Lian menu for everyone: (none)" in text
+    assert "Auntie menu" not in text and "Ah Lian menu" not in text and "(none)" not in text
