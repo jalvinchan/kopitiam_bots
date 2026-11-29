@@ -47,6 +47,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         self.ask_default = s.get("ask_default", "Kaypoh")
         self.host_name = s.get("host_character", "Kaypoh")
         self.ask_allowed = set(s.get("ask_allowed_user_ids", []))
+        self.boss_name = s.get("boss_name", "the boss")  # named in the "only the boss can /ask" line
         self.ask_per_day = s.get("ask_per_day", 5)
         self.ask_timeout = s.get("ask_timeout_s", 90)
         self.ask_model = s.get("ask_model", "claude-sonnet-5-5")

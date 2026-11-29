@@ -15,8 +15,8 @@ log = logging.getLogger("kopitiam")
 
 NEWS_CACHE_MINUTES = 30
 NEWS_COUNT = 5
-NEWS_DOWN_LINE = "Aiyo, the news website tak boleh open leh. Later I try again ah, now I got nothing to kaypoh."
-NEWS_NO_MATCH_LINE = 'Nothing about "{word}" in the news today leh. Try another word?'
+NEWS_DOWN_LINE = "Aiyo, the news site cannot open leh. Nothing to kaypoh yet, try again later."
+NEWS_NO_MATCH_LINE = 'Nothing about "{word}" in the news today leh. Try another word?'  # {word} = what the user typed
 
 
 def parse_news(text, usernames):

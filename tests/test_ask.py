@@ -3,7 +3,7 @@
 import pytest
 from types import SimpleNamespace
 from datetime import datetime, timedelta
-from kopitiam.ask import ASK_HINT, ASK_WAIT_LINE, ASK_NOT_ALLOWED_LINE, ASK_CAP_LINE, ASK_BUSY_LINE, ASK_FAILED_LINE, parse_ask, ask_command, ask_env
+from kopitiam.ask import ASK_HINT, ASK_NOT_ALLOWED_LINE, ASK_CAP_LINE, ASK_BUSY_LINE, ASK_FAILED_LINE, parse_ask, ask_command, ask_env
 from helpers import K, A, L, BOTS, USERNAMES, debate_relay, debate_update
 
 
@@ -66,11 +66,11 @@ def test_ask_env_has_no_secrets(monkeypatch):
 
 def test_ask_owner_gets_wait_line_then_character_retells_facts(monkeypatch):
     relay, calls, prompts, runs, threads = ask_relay(monkeypatch)
-    relay.handle_update(debate_update(1, "/ask auntie capital of France"), K)
-    assert texts(calls) == [("Auntie", ASK_WAIT_LINE)] and relay.asking
+    relay.handle_update(debate_update(1, "/ask capital of France"), K)
+    assert texts(calls) == [("Kaypoh", "kaypoh wait")] and relay.asking
     (target, args), = threads
     target(*args)
-    assert texts(calls)[-1] == ("Auntie", "retold") and not relay.asking
+    assert texts(calls)[-1] == ("Kaypoh", "retold") and not relay.asking
     command, timeout, shared = runs[0]
     assert command[2] == "capital of France" and timeout == 90 and shared is False
     assert "Facts you just looked up (from web search):\nParis is the capital" in prompts[0]
@@ -86,11 +86,12 @@ def test_ask_default_character_is_kaypoh_and_bot_tag_picks(monkeypatch):
 
 
 def test_ask_other_user_is_refused_without_cli_or_llm(monkeypatch):
-    relay, calls, prompts, runs, threads = ask_relay(monkeypatch)
+    relay, calls, prompts, runs, threads = ask_relay(monkeypatch, boss_name="Boss")
     u = debate_update(1, "/ask who")
     u["message"]["from"]["id"] = 99
     relay.handle_update(u, K)
-    assert texts(calls) == [("Kaypoh", ASK_NOT_ALLOWED_LINE)] and not threads and not runs and not prompts
+    assert texts(calls) == [("Kaypoh", "Wah, /ask only Boss can use leh. Ask Boss to ask for you lah.")]
+    assert not threads and not runs and not prompts
     assert relay.ask_counts.get("all") == 0
 
 
@@ -153,16 +154,42 @@ def test_ask_uses_claude_path_from_config_else_which(monkeypatch):
     assert runs[0][0][:6] == ["sudo", "-n", "-u", "kopitiam-ask", "-H", "/Users/kopitiam-ask/.local/bin/claude"]
 
 
-def test_ask_wait_line_comes_from_own_character_list(monkeypatch):
+def test_ask_wait_lines_and_fixed_lines_are_kaypohs_only():
     import tomllib
     from kopitiam.config import HERE
-    lines = {c["name"]: c["ask_wait_lines"] for c in tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))["characters"]}
-    assert set(lines) == {"Kaypoh", "Auntie", "Ah Lian"} and all(len(v) == 5 for v in lines.values())
-    for bot, name in ((K, "Kaypoh"), (A, "Auntie"), (L, "Ah Lian")):
-        monkeypatch.setattr(bot, "ask_wait_lines", tuple(lines[name]), raising=False)
-        relay, calls, prompts, runs, threads = ask_relay(monkeypatch)
-        relay.handle_update(debate_update(1, f"/ask {name.lower().replace(' ', '')} capital of France"), K)
-        assert texts(calls)[0][1] in lines[name]
+    config = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
+    chars = {c["id"]: c for c in config["characters"]}
+    assert len(chars["kaypoh"]["ask_wait_lines"]) == 5
+    assert "ask_wait_lines" not in chars["auntie"] and "ask_wait_lines" not in chars["ahlian"]
+    assert all("busy_line" not in chars[k] and "refuse_line" not in chars[k] for k in ("kaypoh", "ahlian"))
+    assert chars["auntie"]["busy_line"] and chars["auntie"]["refuse_line"]
+    assert config["settings"]["boss_name"] == "Boss"  # a placeholder; the real name lives in config.local.toml
+
+
+def test_fixed_lines_use_spec_text():
+    from kopitiam.news import NEWS_DOWN_LINE, NEWS_NO_MATCH_LINE
+    assert ASK_HINT == "Ask what? Type like this: /ask who won the football last night"
+    assert ASK_BUSY_LINE == "Wait ah, still digging the last one. One by one."
+    assert ASK_CAP_LINE == "Today already ask 5 times, my sources all tired. Tomorrow ah."
+    assert ASK_FAILED_LINE == "Aiyo, I dig until nothing leh. Try again later ah."
+    assert NEWS_DOWN_LINE == "Aiyo, the news site cannot open leh. Nothing to kaypoh yet, try again later."
+    assert NEWS_NO_MATCH_LINE.format(word="x") == 'Nothing about "x" in the news today leh. Try another word?'
+
+
+def test_not_allowed_line_names_the_boss_from_config(monkeypatch):
+    relay, calls, *_ = ask_relay(monkeypatch, boss_name="Alex")
+    u = debate_update(1, "/ask who")
+    u["message"]["from"]["id"] = 99
+    relay.handle_update(u, K)
+    assert texts(calls) == [("Kaypoh", "Wah, /ask only Alex can use leh. Ask Alex to ask for you lah.")]
+
+
+def test_bare_ask_from_a_non_boss_also_gets_the_hint(monkeypatch):
+    relay, calls, *_ = ask_relay(monkeypatch)
+    u = debate_update(1, "/ask")
+    u["message"]["from"]["id"] = 99
+    relay.handle_update(u, K)
+    assert texts(calls) == [("Kaypoh", ASK_HINT)]
 
 
 

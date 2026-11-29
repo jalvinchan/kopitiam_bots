@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from kopitiam.relay import Relay
 
 
-K = SimpleNamespace(ask_wait_lines=(), closed_line="kaypoh closed", failed_line="kaypoh failed", id="kaypoh", name="Kaypoh", username="kaypoh_bot", busy_line="wait lah", refuse_line="too tired", bot_id=1, model="m", persona="p", aliases=("Kaypoh",), reaction_emojis=("👀",))
+K = SimpleNamespace(ask_wait_lines=("kaypoh wait",), closed_line="kaypoh closed", failed_line="kaypoh failed", id="kaypoh", name="Kaypoh", username="kaypoh_bot", busy_line="wait lah", refuse_line="too tired", bot_id=1, model="m", persona="p", aliases=("Kaypoh",), reaction_emojis=("👀",))
 A = SimpleNamespace(ask_wait_lines=(), closed_line="auntie closed", failed_line="auntie failed", id="auntie", name="Auntie", username="auntie_bot", busy_line="wait lah", refuse_line="too tired", bot_id=2, model="m", persona="p", aliases=("Auntie", "Aunty"), reaction_emojis=("👍",))
 L = SimpleNamespace(ask_wait_lines=(), closed_line="ahlian closed", failed_line="ahlian failed", id="ahlian", name="Ah Lian", username="ahlian_bot", busy_line="wait lah", refuse_line="too tired", bot_id=3, model="m", persona="p", aliases=("Ah Lian", "Ahlian"), reaction_emojis=("💅",))
 BOTS = [K, A, L]

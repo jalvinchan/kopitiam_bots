@@ -13,12 +13,11 @@ log = logging.getLogger("kopitiam")
 
 # -- ask (web search through the local claude CLI) -------------------------
 
-ASK_HINT = "Ask what? Type /ask who won the football last night 🔍"
-ASK_WAIT_LINE = "Wait ah, I go check one check."  # fallback when a character has no ask_wait_lines
-ASK_NOT_ALLOWED_LINE = "Wah this one only boss can ask leh"
-ASK_CAP_LINE = "Aiyo, today already ask too many times, tomorrow ah."
-ASK_BUSY_LINE = "Wait ah, I still checking the last one."
-ASK_FAILED_LINE = "Aiyo, I check until cannot find leh. Try again later ah."
+ASK_HINT = "Ask what? Type like this: /ask who won the football last night"
+ASK_NOT_ALLOWED_LINE = "Wah, /ask only {boss} can use leh. Ask {boss} to ask for you lah."  # {boss} = boss_name in config
+ASK_BUSY_LINE = "Wait ah, still digging the last one. One by one."
+ASK_CAP_LINE = "Today already ask 5 times, my sources all tired. Tomorrow ah."
+ASK_FAILED_LINE = "Aiyo, I dig until nothing leh. Try again later ah."
 ASK_MAX_FACTS = 1500
 
 
@@ -110,10 +109,10 @@ class AskMixin:
         """Called with the lock held. Posts one fixed line, or starts the search in its own thread."""
         default = self.bot_named(self.ask_default)
         bot = bot or default
-        if user_id not in self.ask_allowed:
-            self.say_fixed(default, chat_id, ASK_NOT_ALLOWED_LINE)
-        elif not question:
+        if not question:  # anyone gets the usage hint, so nobody types a bare /ask twice
             self.say_fixed(default, chat_id, ASK_HINT)
+        elif user_id not in self.ask_allowed:
+            self.say_fixed(default, chat_id, ASK_NOT_ALLOWED_LINE.format(boss=self.boss_name))
         elif self.budget.is_closed(chat_id):
             self.say_fixed(self.kaypoh, chat_id, self.kaypoh.closed_line)
         elif self.asking:
@@ -124,7 +123,7 @@ class AskMixin:
             self.asking = True
             self.ask_counts.add("all")
             log.info("Chat %s | ask starts, answered by %s", chat_id, bot.name)
-            self.say_fixed(bot, chat_id, self.rng.choice(bot.ask_wait_lines or (ASK_WAIT_LINE,)))
+            self.say_fixed(bot, chat_id, self.rng.choice(self.kaypoh.ask_wait_lines))
             threading.Thread(target=self.run_ask, args=(chat_id, bot, question), daemon=True).start()
 
     def run_ask(self, chat_id, bot, question):
