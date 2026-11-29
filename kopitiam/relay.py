@@ -19,7 +19,7 @@ from .config import STATE_PATH
 from .llm import LlmMixin
 from .routing import (
     Budget, ClosedNotices, DailyCounter, has_word, message_key, opener_instruction, parse_active_hours,
-    pick_reaction, pick_responders, reply_reason, run_chain, should_open,
+    decide_responders, pick_reaction, reply_reason, run_chain, should_open,
 )
 from .state import History, MemoryMixin, load_state, save_state
 from .telegram import TelegramError
@@ -93,6 +93,8 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         self.lock = threading.Lock()  # one human message handled at a time
         self.seen = {}  # message key -> what the first copy decided
         self.seen_order = deque(maxlen=1000)
+        self.last_jump_in = {}  # chat id -> id of the character who last jumped in (does not jump in twice in a row)
+        self.next_opener = {}  # chat id -> index of the character who opens next (they take turns)
         self.warned = set()
         self.poll_counts = DailyCounter(self.now)
         self.opener_counts = DailyCounter(self.now)
@@ -149,7 +151,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
                 return
             if len(self.seen_order) == self.seen_order.maxlen:
                 self.seen.pop(self.seen_order[0], None)
-            record = {"line": None, "reply_to": reply_to, "direct": set(), "ids": {}, "reactions": []}
+            record = {"line": None, "reply_to": reply_to, "kind": "none", "direct": set(), "ids": {}, "reactions": []}
             if poller:
                 record["ids"][poller.id] = msg["message_id"]
             self.seen[key] = record
@@ -185,7 +187,13 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
                 self.maybe_update_notes(chat_id)
                 return
             closed = self.budget.is_closed(chat_id)
-            direct = pick_responders(msg["text"], reply_to, self.bots, 0.0 if closed else self.chance, self.rng, self.group_aliases)
+            decision = decide_responders(
+                msg["text"], reply_to, self.bots, 0.0 if closed else self.chance, self.rng, self.group_aliases,
+                avoid=self.last_jump_in.get(chat_id),
+            )
+            direct, record["kind"] = decision.bots, decision.kind
+            if decision.kind == "jump":
+                self.last_jump_in[chat_id] = direct[0].id
             if closed:  # no jump-ins, openers or random reactions; only a sign of life for who was addressed
                 if has_word(msg["text"], self.group_aliases):
                     direct = [self.auntie]
@@ -241,8 +249,8 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         record["line"][0] = reply_label(record["name"], quoted, self.bots)
         self.save()
         bot = next((b for b in self.bots if b.bot_id == reply_to), None)
-        if bot is None or bot.name in record["direct"]:
-            return
+        if bot is None or bot.name in record["direct"] or record["kind"] not in ("none", "jump"):
+            return  # a message that named someone, or said "yall", was already decided
         record["direct"].add(bot.name)
         log.info("Reply decision: %s replies (late copy shows reply to it)", bot.name)
         if self.budget.is_closed(chat_id):
@@ -303,7 +311,9 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
                 return
             self.opener_counts.add(chat_id)
             self.last_activity[chat_id] = now  # spaces out tries if the call fails
-            bot = self.rng.choice(self.bots)
+            turn = self.next_opener.get(chat_id, 0)
+            self.next_opener[chat_id] = turn + 1
+            bot = self.bots[turn % len(self.bots)]
             log.info("Chat %s | %s starts a chat", chat_id, bot.name)
             instructions = [opener_instruction(now)]  # only the first speaker opens; chained replies are normal
             run_chain([bot], self.bots, lambda b: self.reply(b, chat_id, instructions.pop() if instructions else None), self.max_chain)

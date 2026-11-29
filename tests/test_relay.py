@@ -4,9 +4,13 @@ import random
 import pytest
 from types import SimpleNamespace
 from datetime import datetime, timedelta
-from kopitiam.routing import pick_responders, reply_reason, pick_reaction, parse_active_hours, should_open, opener_instruction, chain_targets
+from kopitiam.routing import decide_responders, reply_reason, pick_reaction, parse_active_hours, should_open, opener_instruction, chain_targets
 from kopitiam.characters import format_now, reply_label
 from helpers import K, A, L, BOTS, FixedRng, names, make_relay, debate_relay, debate_update
+
+
+def pick_responders(*args, **kwargs):
+    return decide_responders(*args, **kwargs).bots
 
 
 # --- one human message seen by every bot's poller ---
@@ -80,7 +84,7 @@ def test_group_word_in_bot_line_pings_nobody(monkeypatch):
         "message_id": 1, "date": 1, "text": "Hi all !",
         "chat": {"id": -1, "type": "group"}, "from": {"id": 7, "is_bot": False, "first_name": "Ali"},
     }})
-    assert sent == ["Kaypoh", "Auntie", "Ah Lian"]
+    assert sorted(sent) == ["Ah Lian", "Auntie", "Kaypoh"]  # all three, once each, in random order
 
 
 def test_format_now_with_fixed_clock():
@@ -341,3 +345,54 @@ def test_failed_llm_in_a_chain_or_opener_stays_silent(monkeypatch):
     relay.generate = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down"))
     relay.reply(K, -1)  # not direct
     assert calls == []
+
+
+# --- who answers, through the relay ---
+
+
+def human_update_text(i, text):
+    update = debate_update(i, text)
+    return update
+
+
+def test_named_ah_lian_answers_alone_and_nobody_else_jumps_in(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": "k", "Auntie": "a", "Ah Lian": "l"}, jump_in_chance=1.0, group_aliases=["all", "yall"])
+    relay.handle_update(human_update_text(1, "Ah Lian, you listen to all the uncles talk meh"), K)
+    assert sent == ["Ah Lian"]
+
+
+def test_jump_in_does_not_repeat_the_same_character(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": "k", "Auntie": "a", "Ah Lian": "l"}, jump_in_chance=1.0)
+    for i in range(1, 12):
+        relay.handle_update(human_update_text(i, f"hello {i}"), K)
+    assert len(sent) == 11 and all(a != b for a, b in zip(sent, sent[1:]))
+
+
+def test_late_copy_reply_does_not_add_a_second_answerer_when_a_name_decided(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": "k", "Auntie": "a", "Ah Lian": "l"})
+    first = human_update_text(1, "Kaypoh what do you think")
+    relay.handle_update(first, K)
+    late = {"message": dict(first["message"], reply_to_message={"from": {"id": L.bot_id}, "text": "x"})}
+    relay.handle_update(late, A)
+    assert sent == ["Kaypoh"]
+
+
+def test_openers_take_turns(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": "k", "Auntie": "a", "Ah Lian": "l"})
+    relay.active_hours = (datetime.min.time(), datetime.max.time())
+    relay.openers_per_day = 99
+    for _ in range(4):
+        relay.last_activity[-1] = relay.now() - timedelta(hours=9)
+        relay.maybe_open(-1)
+    assert sent == ["Kaypoh", "Auntie", "Ah Lian", "Kaypoh"]
+
+
+def test_prompt_has_names_not_handles_and_the_local_time(monkeypatch):
+    relay, _ = debate_relay(monkeypatch)
+    seen = []
+    relay.complete = lambda model, system, prompt: seen.append((system, prompt)) or "ok"
+    relay.clock = lambda tz=None: datetime(2026, 11, 29, 22, 22, tzinfo=tz)
+    relay.generate(K, -1)
+    system, prompt = seen[0]
+    assert "@" not in system and "Auntie" in system and "Ah Lian" in system
+    assert "Sun 29 Nov 2026, 10.22pm" in prompt

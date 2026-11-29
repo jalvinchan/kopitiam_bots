@@ -22,6 +22,9 @@ class FixedRng:
     def choice(self, items):
         return items[0]
 
+    def sample(self, items, k):
+        return list(items)[:k]
+
 
 def names(bots):
     return [b.name for b in bots]

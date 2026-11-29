@@ -24,8 +24,11 @@ class LlmMixin:
     """Relay methods that build the prompt and call the provider."""
 
     def system_prompt(self, bot):
-        others = ", ".join(f"{b.name} (tag with @{b.username})" for b in self.bots if b is not bot)
-        return f"{bot.persona}\n\nYou are {bot.name}. The other characters in this group: {others}. Everyone else is a human friend."
+        others = ", ".join(b.name for b in self.bots if b is not bot)
+        return (
+            f"{bot.persona}\n\nYou are {bot.name}. The other characters in this group: {others}. "
+            "Call them by name, never by a Telegram handle. Everyone else is a human friend."
+        )
 
     def event_line(self, bot):
         """'Background ...: <event>\n' for this character, or '' (switched off or no events)."""
