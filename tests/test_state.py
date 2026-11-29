@@ -103,7 +103,7 @@ def test_notes_and_counts_round_trip(tmp_path):
 def test_notes_update_every_n_human_messages_and_reach_the_request(monkeypatch):
     relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None}, memory=True, memory_every=3)
     prompts = []
-    relay.complete = lambda model, system, prompt: prompts.append(prompt) or "- Ali likes kopi\n- Ali has a cat"
+    relay.complete = lambda model, system, prompt, **kw: prompts.append(prompt) or "- Ali likes kopi\n- Ali has a cat"
     for i in range(1, 3):
         relay.handle_update(human_update(i))
     assert prompts == []
@@ -124,7 +124,7 @@ def test_buffer_fills_with_human_and_bot_lines_and_feeds_notes(monkeypatch):
     relay.history.add(-1, "Auntie", "bot line")
     assert relay.history.render_buffer(-1) == "Ali: old line\nAuntie: bot line"
     prompts = []
-    relay.complete = lambda model, system, prompt: prompts.append(prompt) or "- x"
+    relay.complete = lambda model, system, prompt, **kw: prompts.append(prompt) or "- x"
     for i in range(35):  # more than history_size: the buffer still has every line
         relay.history.add(-1, "Ali", f"line {i}")
     relay.update_notes(-1)
@@ -142,7 +142,7 @@ def test_buffer_cap_drops_oldest():
 def test_buffer_kept_when_every_call_fails(monkeypatch):
     relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
 
-    def boom(*a):
+    def boom(*a, **kw):
         raise RuntimeError("down")
 
     relay.complete = boom
@@ -153,7 +153,7 @@ def test_buffer_kept_when_every_call_fails(monkeypatch):
 
 def test_buffer_kept_when_cap_skips_a_character(monkeypatch):
     relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
-    relay.complete = lambda *a: "- x"
+    relay.complete = lambda *a, **kw: "- x"
     relay.budget.calls[-1] = relay.budget.daily_cap - 1  # one call left, two characters skipped
     relay.history.add(-1, "Ali", "hello")
     relay.update_notes(-1)
@@ -177,10 +177,19 @@ def test_buffer_state_round_trip_and_old_state_file(tmp_path):
 
 def test_notes_update_skipped_when_off_or_cap_short(monkeypatch):
     relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None}, memory=False, memory_every=1)
-    relay.complete = lambda *a: "- x"
+    relay.complete = lambda *a, **kw: "- x"
     relay.handle_update(human_update(1))
     assert relay.notes == {}
     relay.memory_on = True
     relay.budget.calls[-1] = relay.budget.daily_cap - 1  # only one call left
     relay.handle_update(human_update(2))
     assert list(relay.notes[-1]) == ["kaypoh"] and relay.budget.remaining(-1) == 0
+
+
+def test_notes_update_asks_for_more_tokens_than_a_chat_reply(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
+    seen = []
+    relay.complete = lambda model, system, prompt, max_tokens=None: seen.append(max_tokens) or "- x"
+    relay.history.add(-1, "Ali", "hello")
+    relay.update_notes(-1)
+    assert seen and all(t is not None and t > relay.max_tokens for t in seen)

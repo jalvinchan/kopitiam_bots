@@ -9,6 +9,8 @@ from pathlib import Path
 
 log = logging.getLogger("kopitiam")
 
+NOTES_MAX_TOKENS = 400  # ten note lines; replies are capped lower by max_tokens in config.toml
+
 
 class History:
     """Last `size` messages per chat, as (speaker, text).
@@ -137,7 +139,7 @@ class MemoryMixin:
                 "Reply with the note lines only."
             )
             try:
-                lines = parse_notes(self.complete(bot.model, self.system_prompt(bot), prompt))
+                lines = parse_notes(self.complete(bot.model, self.system_prompt(bot), prompt, max_tokens=NOTES_MAX_TOKENS))
             except Exception as e:
                 log.warning("%s notes error: %s", bot.name, type(e).__name__)
                 continue

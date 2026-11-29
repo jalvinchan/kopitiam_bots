@@ -108,3 +108,44 @@ def test_poll_from_other_character_or_switched_off_is_only_stripped(monkeypatch)
     relay, calls = poll_relay(monkeypatch, "hmm [poll: Q? | A | B]", polls=False)
     relay.reply(K, -1)
     assert [m for _, m, _ in calls] == ["sendMessage"]
+
+
+# --- persona files and character settings ---
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def persona(name):
+    return (ROOT / "personas" / f"{name}.md").read_text(encoding="utf-8")
+
+
+def test_shared_rules_latest_message_names_not_handles_and_time_only_when_given():
+    shared = persona("_shared")
+    assert "latest message" in shared and "never use @handles" in shared and "@username" not in shared
+    assert "Never guess the time" in shared
+
+
+def test_kaypoh_one_question_in_three_never_repeats_never_roasts():
+    kaypoh = persona("kaypoh")
+    assert "1 reply in 3" in kaypoh and "Never repeat a question" in kaypoh
+    assert "never roast or rate" in kaypoh and "nitpick" not in kaypoh and "almost every message" not in kaypoh
+    assert "Never 😏" in kaypoh
+
+
+def test_ah_lian_gives_verdicts_and_does_not_start_fights():
+    ahlian = persona("ahlian")
+    assert "verdicts and ratings as statements" in ahlian and "Never 😏" in ahlian
+    assert "starting small fights" not in ahlian
+
+
+def test_auntie_has_no_emoji_rule():
+    assert "No emoji, ever" in persona("auntie")
+
+
+def test_reaction_emojis_are_not_shared_and_no_wink_smirk():
+    import tomllib
+    config = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
+    by_id = {c["id"]: c["reaction_emojis"] for c in config["characters"]}
+    assert by_id == {"kaypoh": ["👀", "😱", "🤩", "🤔"], "auntie": ["👍", "❤", "🙏", "🥱"], "ahlian": ["💅", "🤡", "😭", "🤣", "🔥"]}
+    assert len({e for emojis in by_id.values() for e in emojis}) == sum(len(v) for v in by_id.values())
+    assert config["settings"]["max_tokens"] == 120

@@ -7,7 +7,7 @@ allowed_chat_ids = []
 provider = "deepseek"            # "deepseek" or "claude"; only that provider's key is needed in .env
 default_model = "deepseek-flash" # used when provider = "deepseek"
 claude_model = "claude-haiku-5-5" # used when provider = "claude"
-max_tokens = 300
+max_tokens = 120
 timezone = "Asia/Singapore" # local time given to the characters with every request
 history_size = 30        # messages kept per group and fed to every call
 jump_in_chance = 0.10    # chance that ONE random character joins in on a human message that names nobody
@@ -53,7 +53,7 @@ daily_events = true      # each character gets one line from events/<id>.txt per
 id = "kaypoh"
 name = "Kaypoh"
 aliases = ["Kaypoh"]
-reaction_emojis = ["👀", "🤔", "😱", "🤩", "🔥", "😁"]
+reaction_emojis = ["👀", "😱", "🤩", "🤔"]
 polls = true
 ask_wait_lines = [
     "Wait ah, I go kaypoh a bit 👀",
@@ -71,7 +71,7 @@ failed_line = "Eh, my brain hang a while. Say again?"
 id = "auntie"
 name = "Auntie"
 aliases = ["Auntie", "Aunty"]
-reaction_emojis = ["👍", "❤", "🙏", "🥱", "😱", "🤔"]
+reaction_emojis = ["👍", "❤", "🙏", "🥱"]
 ask_wait_lines = [
     "Aiyo wait, Auntie ask around first",
     "Wait ah, let Auntie put on spectacles",
@@ -88,7 +88,7 @@ failed_line = "Aiyo, Auntie phone hang again. Say one more time?"
 id = "ahlian"
 name = "Ah Lian"
 aliases = ["Ah Lian", "Ahlian"]
-reaction_emojis = ["💅", "🤡", "😭", "🤣", "🔥", "❤"]
+reaction_emojis = ["💅", "🤡", "😭", "🤣", "🔥"]
 ask_wait_lines = [
     "Hold on babes, checking 💅",
     "Wait ah, let me scroll",

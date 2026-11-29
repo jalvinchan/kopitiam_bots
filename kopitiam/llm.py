@@ -50,12 +50,12 @@ class LlmMixin:
         text = self.complete(bot.model, self.system_prompt(bot), prompt)
         return clean_reply(text, bot.name) or None
 
-    def complete_deepseek(self, model, system, prompt):
+    def complete_deepseek(self, model, system, prompt, max_tokens=None):
         resp = self.llm.post(
             "/chat/completions",
             json={
                 "model": model,
-                "max_tokens": self.max_tokens,
+                "max_tokens": max_tokens or self.max_tokens,
                 "messages": [
                     {"role": "system", "content": system},
                     {"role": "user", "content": prompt},
@@ -66,10 +66,10 @@ class LlmMixin:
         resp.raise_for_status()
         return resp.json()["choices"][0]["message"].get("content") or ""
 
-    def complete_claude(self, model, system, prompt):
+    def complete_claude(self, model, system, prompt, max_tokens=None):
         resp = self.llm.messages.create(
             model=model,
-            max_tokens=self.max_tokens,
+            max_tokens=max_tokens or self.max_tokens,
             system=system,
             messages=[{"role": "user", "content": prompt}],
             thinking={"type": "disabled"},  # allowed on Haiku 5.5 at effort high or below; short chat replies do not need it
