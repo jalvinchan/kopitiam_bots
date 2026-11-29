@@ -20,10 +20,14 @@ The bots ignore every chat that is not on the list (DMs too).
 
 ## How they decide to reply
 
-- Someone `@mentions` the bot, writes its name in plain text (case-insensitive, whole word; names are the `aliases` in `config.toml`), or replies to one of its messages. Several mentions: each one answers.
-- A human message with a word from `group_aliases` (default `all`, `yall`, also `y'all`; whole word, so "all good" counts too) makes every character answer. Bot messages never do this.
-- Otherwise with a 10% chance (`jump_in_chance`) one random character jumps in. At most one.
-- A character's reply can tag another character. That one may answer. At most 2 such bot-to-bot replies follow any human message (`max_chain`).
+The first rule that fits decides, so a message gets one clear set of answerers:
+
+1. The message names one or more characters (`@handle` or a name from `aliases` in `config.toml`, case-insensitive, whole word): only those answer, in the order named. A word like "all" in the same sentence does not add anyone.
+2. A word from `group_aliases` (default `all`, `yall`, also `y'all`) and no names: all three answer, in random order.
+3. A Telegram reply to a character: only that character.
+4. Otherwise with a 10% chance (`jump_in_chance`) one random character jumps in, never the same one twice in a row.
+
+A character's reply that names another character lets that one answer, once (`max_chain = 1`); nobody answers the same human message twice. Characters call each other by name, never by `@handle`. Openers take turns between the three.
 
 ## Config files
 
@@ -38,7 +42,7 @@ The bots ignore every chat that is not on the list (DMs too).
 
 ## Limits
 
-- `daily_call_cap` (default 300 LLM calls a day for each group chat). When a group hits its cap, one character says its `closed_line` there and then everyone is silent in that group until local midnight. Other groups are not affected.
+- `daily_call_cap` (default 300 LLM calls a day for each group chat). When a group hits its cap, every command gets its owner's `closed_line` (Kaypoh for `/news` and `/ask`, Auntie for `/debate`). A message that names a character, replies to one, or says "yall" (Auntie answers) gets that character's `closed_line` at most once per 30 minutes per chat, and a 😴 reaction in between. Openers, jump-ins and random reactions stop. Fixed lines and reactions cost no call. Other groups are not affected. A failed LLM call on a direct message or command gives that character's `failed_line`, never silence.
 - `user_msgs_per_min` (default 10 per person). Extra messages are ignored.
 
 ## Change or add characters
@@ -47,11 +51,11 @@ Edit `config.toml` and the files in `personas/`. A character needs a `[[characte
 
 ## Command menu
 
-At start-up each bot registers its commands with Telegram (`setMyCommands`), so they show in the "/" menu. The list lives in `MENU_COMMANDS` in `kopitiam/commands.py`; add a new command there too (a test checks this).
+At start-up each bot registers its commands with Telegram (`setMyCommands`), so they show in the "/" menu. The list lives in `MENU_COMMANDS` in `kopitiam/menu.py`; add a new command there too (a test checks this).
 
-- Everyone sees `/news` and `/debate`, listed only on the `host_character` bot so the menu does not show them three times. Switched-off features are left out.
-- `/ask` shows only to the users in `ask_allowed_user_ids`, in each group in `allowed_chat_ids` (scope "chat member"), on every bot, because the bot picks who answers.
-- A failed call logs a warning; the relay keeps running. If you remove someone from `ask_allowed_user_ids`, their old menu stays until you clear it (for example with BotFather).
+- One list, on Kaypoh's bot only: `/news`, `/debate` and `/ask (boss only)`. Auntie's and Ah Lian's bots register an empty list, so the group sees one block. Commands still work when typed with any bot's `@handle`. Switched-off features are left out.
+- At start-up the relay also deletes the old per-owner menus (scope "chat member") that earlier versions set.
+- A failed call logs a warning; the relay keeps running.
 
 ## Test in the terminal
 
@@ -65,7 +69,7 @@ Type lines on stdin; replies print on stdout (so a script or agent can pipe line
 
 - `hello Auntie`: speak as the default fake user (Alex). `as Ben: hello`: any other fake name. `Boss` is the only user who may `/ask`.
 - `reply 3: yes lah`: reply to message `[3]` (also `as Ben: reply 3: yes lah`).
-- `/news`, `/debate kopi vs teh`, `/ask ...`: as in the group. `/menu`: the "/" menu each bot would show. Polls show as question and options; a reaction shows as `(Kaypoh reacts 👀 to [5])`.
+- `/news`, `/debate kopi vs teh`, `/ask ...`: as in the group. `/menu`: the "/" menu each bot would show. The debate poll shows as question and options; a reaction shows as `(Kaypoh reacts 👀 to [5])`.
 - `!chance 0.5`, `!seed 1`, `!cap 5` (daily call cap, to see the closed line), `!open` (a character starts a chat now), `!reset`, `!wait`, `!quit`. At end of input it waits for a running debate or `/ask`.
 
 It uses fake users and a fake group id, ignores `allowed_chat_ids` and `ask_allowed_user_ids` from `config.local.toml`, never calls Telegram, and keeps its own state and log in `sim/` (gitignored), never `data/` or `logs/`.
@@ -145,13 +149,9 @@ Each one has a switch in `config.toml` under `[settings]`. Their LLM calls count
 
 `daily_events = true`. `events/<id>.txt` holds one short event per line. Each local day every character gets one (picked from the date and the name, so it stays the same all day) as "Today for you: ..." near the end of its request. Edit the files to change the events.
 
-### Polls
-
-`polls = true`, `polls_per_day = 2` (per group). Characters with `polls = true` in `config.toml` (only Kaypoh) may end a reply with `[poll: Question? | Option A | Option B]` (2-4 options). The relay removes the marker, posts the text, then posts a non-anonymous poll from that character's bot. Over the limit or malformed: the marker is just removed. Kaypoh's persona says to use it rarely.
-
 ### Characters start chats
 
-`openers = true`, `quiet_hours = 3`, `active_hours = "08:00-23:00"` (local time), `openers_per_day = 3` (per group). A timer checks every minute. When a group has been quiet for `quiet_hours` and local time is inside `active_hours`, one random character posts an opener that fits the time of day (morning, lunch, Friday night...). Bot-to-bot chains work as usual. The daily counts reset on restart.
+`openers = true`, `quiet_hours = 3`, `active_hours = "08:00-23:00"` (local time), `openers_per_day = 3` (per group). A timer checks every minute. When a group has been quiet for `quiet_hours` and local time is inside `active_hours`, one character (the three take turns) posts an opener that fits the time of day (morning, lunch, Friday night...). Bot-to-bot chains work as usual. The daily counts reset on restart.
 
 ### Long-term memory of friends
 
@@ -159,17 +159,21 @@ Each one has a switch in `config.toml` under `[settings]`. Their LLM calls count
 
 ### Group debates
 
-`debate = true`. A human message `/debate <topic>` (or `/debate@<one of our bots> <topic>`) starts a debate: 3 rounds, each character speaks once per round in turn, each seeing the debate so far. Then Kaypoh's bot posts a "Who won?" poll with the 3 names. It costs 9 calls, so it is refused (a ready-made in-character line, no LLM call) if fewer than 9 remain in that group's `daily_call_cap`. One debate at a time per group: a second `/debate` gets one in-character "wait lah" line. The lines are `busy_line` and `refuse_line` per character in `config.toml`. `debate_rounds` (default 3) is optional.
+`debate = true`. A human message `/debate <topic>` (or `/debate@<one of our bots> <topic>`) starts a debate. Kaypoh and Ah Lian argue, Auntie hosts and judges.
+
+- `/debate kopi vs teh` (also `or`, `/`): two sides, handed out at random. Auntie opens with a fixed line that names who has which side. 2 rounds (Kaypoh, Ah Lian, Kaypoh, Ah Lian), 1-2 lines each; every turn repeats the topic and that character's side. Auntie ends with a verdict, then a poll "Kopi or teh?" with the two sides.
+- `/debate <topic>` without two sides (for example "pineapple on pizza"): Kaypoh is for, Ah Lian is against, Auntie judges. No poll.
+- 5 LLM calls (4 lines and the verdict). Refused with Auntie's `refuse_line` (no LLM call) if fewer than 5 remain in that group's `daily_call_cap`. One debate at a time per group: a second `/debate` gets Auntie's `busy_line`. A bare `/debate` gets Auntie's hint line.
 
 ### News
 
-`news_feeds` in `config.toml`: a list of `{ name, url }` RSS feeds (CNA latest news, Straits Times Singapore). A human message `/news` (or `/news@<one of our bots>`) makes Kaypoh gossip about the headlines. The relay, not the model, fetches the feeds (httpx, standard XML parser; the model never picks a URL). It merges them, takes the newest 5 titles with short descriptions (HTML stripped, length capped) and caches them for 30 minutes. Kaypoh gets them as "Headlines (from <source>, fetched <time>): ..." near the end of his request, with an instruction to gossip about one or two and not invent facts. `/news <word>` keeps only titles with that word; if none match, Kaypoh says so in character. If every feed fails, he posts one fixed in-character line (no LLM call) and the relay logs a warning. A `/news` counts as one call toward the group's `daily_call_cap`. Remove `news_feeds` to turn it off. Note: the CNA feed is CNA's general "latest" feed, so it also has world and sport news.
+`news_feeds` in `config.toml`: a list of `{ name, url }` RSS feeds (CNA latest news, Straits Times Singapore). A human message `/news` (or `/news@<one of our bots>`) makes Kaypoh gossip about the newest headline: the relay posts `📰 <headline> (<source>)` itself, then Kaypoh adds one gossip line. The relay, not the model, fetches the feeds (httpx, standard XML parser; the model never picks a URL). It merges them and caches them for 30 minutes. `/news <word>` takes the newest title with that word; if none match, Kaypoh posts one fixed line (no LLM call). If every feed fails, he posts one fixed line too and the relay logs a warning. If the gossip call fails, the headline stays. A `/news` counts as one call toward the group's `daily_call_cap`. Remove `news_feeds` to turn it off. Note: the CNA feed is CNA's general "latest" feed, so it also has world and sport news.
 
 ### Ask (web search through the claude CLI)
 
-`/ask <question>` (or `/ask@<our bot> <question>`) is answered by the local `claude` CLI (your subscription) using web search and page fetch only, then a character retells it in its own voice through the normal provider. Normal chat stays on DeepSeek. Pick the character with the first word (`/ask auntie <q>`, `/ask ah lian <q>`, any alias) or by the bot tag (`/ask@your_auntie_bot <q>`); the default is `ask_default = "Kaypoh"`.
+`/ask <question>` (or `/ask@<our bot> <question>`) is answered by the local `claude` CLI (your subscription) using web search and page fetch only, then Kaypoh retells it in his own voice through the normal provider. Normal chat stays on DeepSeek. Only Kaypoh answers, whichever bot's `@handle` is typed.
 
-- Only the user IDs in `ask_allowed_user_ids` may use it. Anyone else gets one fixed line, with no CLI call and no LLM call.
+- Only the user IDs in `ask_allowed_user_ids` may use it. Anyone else gets one fixed line that names the boss (`boss_name`; put the real first name in `config.local.toml`, `config.toml` has a placeholder), with no CLI call and no LLM call. A bare `/ask` gets the usage hint from anyone.
 - `ask_per_day = 5` across all groups, reset at local midnight. One `/ask` at a time. Bare `/ask`, over the cap, a second one while running, and CLI failure or timeout (`ask_timeout_s = 90`) each get one fixed in-character line. A failure is logged as a warning (no question text).
 - The relay posts a "wait ah" line at once and runs the CLI in a background thread, so chat goes on. The retelling counts as one call toward that group's `daily_call_cap`.
 - The CLI runs as an argument list (no shell), in a new empty temp directory, with only `PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR` in its environment (nothing from `.env`):
@@ -195,7 +199,7 @@ Set `ask_run_as = "kopitiam-ask"` in `config.toml`. The relay then runs `sudo -n
 
 ## Code layout
 
-`python -m kopitiam` runs the package `kopitiam/`: `config.py` (paths, config files, `.env`), `telegram.py`, `llm.py` (provider calls and the reply prompt), `characters.py` (personas, events, polls), `routing.py` (who replies, chains, openers, call caps), `state.py` (history, `data/state.json`, memory notes), `commands.py` (`/ask`, `/news`, `/debate`), `relay.py` (the polling loop that ties it together), `sim/` (the terminal simulator). Tests are in `tests/`, one file per module. The log goes to `logs/` and the saved state to `data/`. Both folders are made at start-up and are gitignored.
+`python -m kopitiam` runs the package `kopitiam/`: `config.py` (paths, config files, `.env`), `telegram.py`, `llm.py` (provider calls and the reply prompt), `characters.py` (personas, events), `routing.py` (who replies, chains, openers, call caps), `state.py` (history, `data/state.json`, memory notes), `ask.py`, `news.py`, `debate.py` and `menu.py` (the commands and the "/" menu), `relay.py` (the polling loop that ties it together), `sim/` (the terminal simulator). Tests are in `tests/`, one file per module. The log goes to `logs/` and the saved state to `data/`. Both folders are made at start-up and are gitignored.
 
 ## Upgrading
 
