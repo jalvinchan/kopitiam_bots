@@ -98,7 +98,8 @@ def test_debate_stops_when_the_cap_is_reached_midway(monkeypatch):
     relay, calls = debate_relay(monkeypatch, daily_call_cap=2)
     relay.complete = lambda model, system, prompt: "ok"
     relay.run_debate(-1, plan_for("kopi vs teh"))
-    assert [n for n, _, _ in calls] == ["Kaypoh", "Ah Lian"]  # then it stops: no more calls, no poll
+    assert [(n, m) for n, m, _ in calls] == [("Kaypoh", "sendMessage"), ("Ah Lian", "sendMessage"), ("Auntie", "sendMessage")]
+    assert calls[-1][2]["text"] == "auntie closed"  # then it stops: no more calls, no poll
     assert relay.budget.calls[-1] == 2 and relay.debating == set()
 
 
@@ -165,3 +166,11 @@ def test_debate_when_closed_is_aunties_closed_line_every_time(monkeypatch):
     assert relay.debating == set()
 
 
+
+
+def test_no_poll_when_the_verdict_call_fails(monkeypatch):
+    relay, calls = debate_relay(monkeypatch)
+    relay.complete = lambda model, system, prompt: "" if "host and judge" in prompt else "ok"
+    relay.run_debate(-1, plan_for("kopi vs teh"))
+    assert "sendPoll" not in [m for _, m, _ in calls]
+    assert calls[-1][2]["text"] == "auntie failed"

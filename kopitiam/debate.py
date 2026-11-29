@@ -102,18 +102,21 @@ class DebateMixin:
             threading.Thread(target=self.run_debate, args=(chat_id, plan), daemon=True).start()
 
     def run_debate(self, chat_id, plan):
-        """Four argument lines, then Auntie's verdict and, for a two-sided topic, her poll.
-        Takes the lock one line at a time so chat goes on."""
+        """Four argument lines, then Auntie's verdict and, for a two-sided topic, her poll (only if the verdict was posted).
+        If the cap comes midway, Auntie says her closed line. Takes the lock one line at a time so chat goes on."""
         try:
+            verdict_text = None
             for bot, instruction in plan.turns + [plan.verdict]:
                 with self.lock:
                     if self.budget.is_closed(chat_id):
-                        break  # the cap came midway: no more lines, and no poll without a verdict
-                    self.reply(bot, chat_id, instruction, direct=True)
-            else:
-                if plan.poll:
-                    with self.lock:
-                        self.send_poll(self.auntie, chat_id, *plan.poll)
+                        self.say_fixed(self.auntie, chat_id, self.auntie.closed_line)
+                        return  # no more lines, and no poll without a verdict
+                    text = self.reply(bot, chat_id, instruction, direct=True)
+                    if (bot, instruction) == plan.verdict:
+                        verdict_text = text
+            if plan.poll and verdict_text:
+                with self.lock:
+                    self.send_poll(self.auntie, chat_id, *plan.poll)
         except Exception as e:
             log.warning("Debate error: %s", type(e).__name__)
         finally:
