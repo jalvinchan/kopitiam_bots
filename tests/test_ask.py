@@ -24,6 +24,7 @@ def ask_relay(monkeypatch, output="Paris is the capital (Source: Wikipedia)", **
         return output
 
     relay.run_claude = fake_run
+    monkeypatch.setattr("shutil.which", lambda name: "/fake/bin/claude")  # tests must not depend on claude being installed
     threads = []
     monkeypatch.setattr("threading.Thread", lambda target, args, daemon: SimpleNamespace(start=lambda: threads.append((target, args))))
     return relay, calls, prompts, runs, threads
@@ -144,8 +145,8 @@ def test_ask_run_as_is_passed_on(monkeypatch):
 
 
 def test_ask_uses_claude_path_from_config_else_which(monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda name: "/found/claude")
     relay, _, _, runs, threads = ask_relay(monkeypatch)
+    monkeypatch.setattr("shutil.which", lambda name: "/found/claude")
     relay.handle_update(debate_update(1, "/ask who"), K)
     threads[0][0](*threads[0][1])
     assert runs[0][0][0] == "/found/claude"
