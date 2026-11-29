@@ -154,6 +154,7 @@ class MemoryMixin:
                 "Use only facts that people said in the chat; never guess. "
                 "End each NEW fact with the date it was said, taken from the chat line time, "
                 "like: fy going Yunnan (said 29 Nov). Keep the dates on the notes you keep. "
+                "If a line has no time, write the fact without a date. "
                 f"Drop old or unimportant notes to stay within {self.memory_max_lines} lines. "
                 "Never note anything sensitive: health, home address, or money details. "
                 "Reply with the note lines only."

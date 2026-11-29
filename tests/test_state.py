@@ -255,3 +255,4 @@ def test_notes_prompt_asks_for_dates_on_new_facts(monkeypatch):
     relay.update_notes(-1)
     assert "[Sun 29 Nov 14:05] Sam: going Yunnan" in prompts[0]
     assert "(said 29 Nov)" in prompts[0] and "Keep the dates" in prompts[0]
+    assert "If a line has no time, write the fact without a date." in prompts[0]
