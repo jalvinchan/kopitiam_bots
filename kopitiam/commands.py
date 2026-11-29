@@ -278,9 +278,8 @@ class CommandsMixin:
             log.warning("Ask error: %s", type(e).__name__)
         try:
             with self.lock:
-                if facts:
-                    self.reply(bot, chat_id, ask_instruction(facts))
-                else:
+                answered = self.reply(bot, chat_id, ask_instruction(facts)) if facts else None
+                if not answered and chat_id not in self.budget.closed_announced:  # a closed budget already got its closed line
                     self.say_fixed(bot, chat_id, ASK_FAILED_LINE)
         except Exception as e:
             log.warning("Ask reply error: %s", type(e).__name__)

@@ -402,3 +402,20 @@ def test_register_commands_scopes_owner_list_and_survives_failure(monkeypatch):
     assert ("Ah Lian", {"type": "default"}, []) in calls
     assert ("Ah Lian", {"type": "chat_member", "chat_id": -1, "user_id": 42}, ["ask"]) in calls
     assert len(calls) == 9  # 3 bots x (default + 2 chats x 1 owner)
+
+
+def test_ask_llm_returns_empty_text_gives_fixed_line(monkeypatch):
+    relay, calls, _, _, threads = ask_relay(monkeypatch)
+    relay.generate = lambda bot, chat_id, instruction: ""
+    relay.handle_update(debate_update(1, "/ask who"), K)
+    threads[0][0](*threads[0][1])
+    assert texts(calls)[-1][1] == ASK_FAILED_LINE and not relay.asking
+
+
+def test_ask_failed_line_skipped_when_budget_closed(monkeypatch):
+    monkeypatch.setattr(K, "closed_line", "we closed lah", raising=False)
+    relay, calls, _, _, threads = ask_relay(monkeypatch)
+    relay.handle_update(debate_update(1, "/ask who"), K)
+    relay.budget.calls[-1] = relay.budget.daily_cap  # cap reached while the search ran
+    threads[0][0](*threads[0][1])
+    assert [t for _, t in texts(calls)][1:] == ["we closed lah"]  # closed line only, no failed line
