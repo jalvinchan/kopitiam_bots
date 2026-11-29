@@ -195,7 +195,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
             record["direct"] = {b.name for b in direct}
             for bot in direct:
                 log.info("Reply decision: %s replies (%s)", bot.name, reply_reason(msg["text"], reply_to, bot, self.group_aliases))
-            run_chain(direct, self.bots, lambda b: self.reply(b, chat_id, direct=b in direct), self.max_chain)
+            run_chain(direct, self.bots, lambda b: self.reply(b, chat_id, direct=b in direct, record=record), self.max_chain)
             self.maybe_update_notes(chat_id)
             if not direct and self.reactions_on:
                 reaction = pick_reaction(self.bots, self.reaction_chance, self.rng)
@@ -248,14 +248,17 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         if self.budget.is_closed(chat_id):
             self.show_closed(record, chat_id, [bot])
             return
-        run_chain([bot], self.bots, lambda b: self.reply(b, chat_id, direct=True), self.max_chain)
+        run_chain([bot], self.bots, lambda b: self.reply(b, chat_id, direct=True, record=record), self.max_chain)
 
     # -- one reply ---------------------------------------------------------
 
-    def reply(self, bot, chat_id, instruction=None, direct=False):
+    def reply(self, bot, chat_id, instruction=None, direct=False, record=None):
         """One LLM reply. Returns its text, or None (cap reached, or the call failed).
-        A failed call on a direct message or command says the character's failed line; the cap says nothing here."""
+        A failed call on a direct message or command says the character's failed line.
+        If the cap runs out here, a directly addressed character gives its closed sign (`record`: the message, for the 😴 reaction)."""
         if self.budget.take_call(chat_id) == "closed":
+            if direct:
+                self.show_closed(record or {"ids": {}, "reactions": []}, chat_id, [bot])
             return None
         text = None
         try:

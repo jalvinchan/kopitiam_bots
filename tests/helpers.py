@@ -43,7 +43,7 @@ def make_relay(monkeypatch, replies, **extra):
     relay = Relay({"settings": settings}, BOTS, "deepseek", "key", state_path)
     sent = []
 
-    def fake_reply(bot, chat_id, instruction=None, direct=False):
+    def fake_reply(bot, chat_id, instruction=None, direct=False, record=None):
         sent.append(bot.name)
         return replies[bot.name]
 

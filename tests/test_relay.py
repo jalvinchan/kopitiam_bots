@@ -401,3 +401,10 @@ def test_closed_name_plus_all_gives_the_sign_from_the_named_character(monkeypatc
     relay, calls = closed_relay(monkeypatch, group_aliases=["all", "yall"])
     say(relay, 1, "Ah Lian and all, hello")
     assert [(n, p["text"]) for n, m, p in calls if m == "sendMessage"] == [("Ah Lian", "ahlian closed")]
+
+
+def test_cap_runs_out_inside_one_message_the_second_named_character_gives_a_sign(monkeypatch):
+    relay, calls = debate_relay(monkeypatch, daily_call_cap=1)
+    relay.complete = lambda model, system, prompt: "hi there"
+    say(relay, 1, "Kaypoh and Ah Lian, hello")
+    assert [(n, p["text"]) for n, m, p in calls if m == "sendMessage"] == [("Kaypoh", "hi there"), ("Ah Lian", "ahlian closed")]
