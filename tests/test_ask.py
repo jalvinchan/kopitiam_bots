@@ -185,12 +185,12 @@ def test_not_allowed_line_names_the_boss_from_config(monkeypatch):
     assert texts(calls) == [("Kaypoh", "Wah, /ask only Alex can use leh. Ask Alex to ask for you lah.")]
 
 
-def test_bare_ask_from_a_non_boss_also_gets_the_hint(monkeypatch):
+def test_bare_ask_from_a_non_boss_gets_the_not_allowed_line(monkeypatch):
     relay, calls, *_ = ask_relay(monkeypatch)
     u = debate_update(1, "/ask")
     u["message"]["from"]["id"] = 99
     relay.handle_update(u, K)
-    assert texts(calls) == [("Kaypoh", ASK_HINT)]
+    assert texts(calls) == [("Kaypoh", ASK_NOT_ALLOWED_LINE.format(boss=relay.boss_name))]
 
 
 

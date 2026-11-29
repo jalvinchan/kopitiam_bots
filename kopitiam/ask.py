@@ -96,10 +96,10 @@ class AskMixin:
     def start_ask(self, chat_id, user_id, question):
         """Called with the lock held. Kaypoh posts one fixed line, or starts the search in its own thread."""
         kaypoh = self.kaypoh
-        if not question:  # anyone gets the usage hint, so nobody types a bare /ask twice
-            self.say_fixed(kaypoh, chat_id, ASK_HINT)
-        elif user_id not in self.ask_allowed:
+        if user_id not in self.ask_allowed:  # checked first, so a bare /ask from anyone else is refused at once
             self.say_fixed(kaypoh, chat_id, ASK_NOT_ALLOWED_LINE.format(boss=self.boss_name))
+        elif not question:
+            self.say_fixed(kaypoh, chat_id, ASK_HINT)
         elif self.budget.is_closed(chat_id):
             self.say_fixed(kaypoh, chat_id, kaypoh.closed_line)
         elif self.asking:

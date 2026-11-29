@@ -177,7 +177,7 @@ Emoji inside a message: each character has a `text_emojis` list in `config.toml`
 
 `/ask <question>` (or `/ask@<our bot> <question>`) is answered by the local `claude` CLI (your subscription) using web search and page fetch only, then Kaypoh retells it in his own voice through the normal provider. Normal chat stays on DeepSeek. Only Kaypoh answers, whichever bot's `@handle` is typed.
 
-- Only the user IDs in `ask_allowed_user_ids` may use it. Anyone else gets one fixed line that names the boss (`boss_name`; put the real first name in `config.local.toml`, `config.toml` has a placeholder), with no CLI call and no LLM call. A bare `/ask` gets the usage hint from anyone.
+- Only the user IDs in `ask_allowed_user_ids` may use it. Anyone else gets one fixed line that names the boss (`boss_name`; put the real first name in `config.local.toml`, `config.toml` has a placeholder), with no CLI call and no LLM call. A bare `/ask` from anyone else gets the same line; the boss gets the usage hint.
 - `ask_per_day = 5` across all groups, reset at local midnight. One `/ask` at a time. Bare `/ask`, over the cap, a second one while running, and CLI failure or timeout (`ask_timeout_s = 90`) each get one fixed in-character line. A failure is logged as a warning (no question text).
 - The relay posts a "wait ah" line at once and runs the CLI in a background thread, so chat goes on. The retelling counts as one call toward that group's `daily_call_cap`.
 - The CLI runs as an argument list (no shell), in a new empty temp directory, with only `PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR` in its environment (nothing from `.env`):
