@@ -53,6 +53,23 @@ At start-up each bot registers its commands with Telegram (`setMyCommands`), so 
 - `/ask` shows only to the users in `ask_allowed_user_ids`, in each group in `allowed_chat_ids` (scope "chat member"), on every bot, because the bot picks who answers.
 - A failed call logs a warning; the relay keeps running. If you remove someone from `ask_allowed_user_ids`, their old menu stays until you clear it (for example with BotFather).
 
+## Test in the terminal
+
+Chat with the characters with no Telegram and no real chat data. It calls the real LLM (the provider key from `.env`), uses the same relay code, and is safe to run while the real relay runs.
+
+```
+.venv/bin/python -m kopitiam.sim --fresh     # also: --seed N, --chance 0.5, --env PATH
+```
+
+Type lines on stdin; replies print on stdout (so a script or agent can pipe lines in). Type `help` for the list.
+
+- `hello Auntie`: speak as the default fake user (Alex). `as Ben: hello`: any other fake name. `Boss` is the only user who may `/ask`.
+- `reply 3: yes lah`: reply to message `[3]` (also `as Ben: reply 3: yes lah`).
+- `/news`, `/debate kopi vs teh`, `/ask ...`: as in the group. `/menu`: the "/" menu each bot would show. Polls show as question and options; a reaction shows as `(Kaypoh reacts 👀 to [5])`.
+- `!chance 0.5`, `!seed 1`, `!cap 5` (daily call cap, to see the closed line), `!open` (a character starts a chat now), `!reset`, `!wait`, `!quit`. At end of input it waits for a running debate or `/ask`.
+
+It uses fake users and a fake group id, ignores `allowed_chat_ids` and `ask_allowed_user_ids` from `config.local.toml`, never calls Telegram, and keeps its own state and log in `sim/` (gitignored), never `data/` or `logs/`.
+
 ## Keep it running
 
 Simple: `caffeinate -i .venv/bin/python -m kopitiam` (stops when the terminal closes or you log out).
@@ -176,7 +193,7 @@ Set `ask_run_as = "kopitiam-ask"` in `config.toml`. The relay then runs `sudo -n
 
 ## Code layout
 
-`python -m kopitiam` runs the package `kopitiam/`: `config.py` (paths, config files, `.env`), `telegram.py`, `llm.py` (provider calls and the reply prompt), `characters.py` (personas, events, polls), `routing.py` (who replies, chains, openers, call caps), `state.py` (history, `data/state.json`, memory notes), `commands.py` (`/ask`, `/news`, `/debate`), `relay.py` (the polling loop that ties it together). Tests are in `tests/`, one file per module. The log goes to `logs/` and the saved state to `data/`. Both folders are made at start-up and are gitignored.
+`python -m kopitiam` runs the package `kopitiam/`: `config.py` (paths, config files, `.env`), `telegram.py`, `llm.py` (provider calls and the reply prompt), `characters.py` (personas, events, polls), `routing.py` (who replies, chains, openers, call caps), `state.py` (history, `data/state.json`, memory notes), `commands.py` (`/ask`, `/news`, `/debate`), `relay.py` (the polling loop that ties it together), `sim/` (the terminal simulator). Tests are in `tests/`, one file per module. The log goes to `logs/` and the saved state to `data/`. Both folders are made at start-up and are gitignored.
 
 ## Upgrading
 
