@@ -29,6 +29,8 @@ The first rule that fits decides, so a message gets one clear set of answerers:
 
 A character's reply that names another character lets that one answer, once (`max_chain = 1`); nobody answers the same human message twice. Characters call each other by name, never by `@handle`. Openers take turns between the three.
 
+Known edge case: if a Telegram reply to a character reaches the relay only in a late copy of the message, after a random jump-in has already answered, two characters can answer that one message. This is accepted.
+
 ## Config files
 
 - `config.toml` is in git and holds the defaults. Do not put your own IDs in it.
