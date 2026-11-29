@@ -27,7 +27,6 @@ from .telegram import TelegramError
 log = logging.getLogger("kopitiam")
 
 SLEEP_EMOJI = "😴"  # reaction in place of a closed line when one was said recently
-RATE_LIMIT_EMOJI = "🙊"  # reaction on a message dropped by the per-user rate limit (⏳ is not in Telegram's reaction list)
 
 
 class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
@@ -68,6 +67,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         self.auntie = bot_by_id(bots, "auntie")  # the stall: debate host, and "closed" for "yall"
         self.ahlian = bot_by_id(bots, "ahlian")  # pure chat; argues in debates
         self.closed_notes = ClosedNotices(30)
+        self.limit_notes = ClosedNotices(1)  # the rate-limit window is one minute
         if provider == "deepseek":
             self.llm = httpx.Client(
                 base_url="https://api.deepseek.com",
@@ -153,7 +153,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
 
             if not self.budget.allow_user(sender.get("id")):
                 log.info("Rate limit hit for user %s", sender.get("id"))
-                self.react_rate_limited(record, chat_id, msg["text"], reply_to)
+                self.react_rate_limited(record, chat_id, sender.get("id"), msg["text"], reply_to)
                 return
             if sender.get("id") in self.ask_allowed and sender.get("first_name"):
                 self.boss_names[sender["id"]] = sender["first_name"]
@@ -220,15 +220,26 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         bots = decide_responders(text, reply_to, self.bots, 0.0, self.rng, self.group_aliases).bots
         return bots[0] if bots else None
 
-    def react_rate_limited(self, record, chat_id, text, reply_to):
-        """A message over the per-user rate limit gets one reaction from the character it was for, never silence."""
+    def react_rate_limited(self, record, chat_id, user_id, text, reply_to):
+        """A message over the per-user rate limit gets a sign from the character it was for, never silence."""
         record["limited"] = True
+        record["limit_user"] = user_id
         bot = self.limited_addressee(text, reply_to)
         if bot is None:
             return  # a late copy may show a reply to a character
         record["direct"] = {bot.name}
-        record["reactions"].append((bot, RATE_LIMIT_EMOJI))
-        self.try_react(record, chat_id)
+        self.show_limited(record, chat_id, bot)
+
+    def show_limited(self, record, chat_id, bot):
+        """The sign for a dropped message. The closed sign wins when the daily cap is reached. Else the character
+        says its rate-limit line once per user per window, and after that reacts with its fixed emoji."""
+        if self.budget.is_closed(chat_id):
+            self.show_closed(record, chat_id, [bot])
+        elif self.limit_notes.due((chat_id, record["limit_user"]), bot.id, self.now()):
+            self.say_fixed(bot, chat_id, bot.rate_limit_line)
+        else:
+            record["reactions"].append((bot, bot.reaction_emojis[0]))
+            self.try_react(record, chat_id)
 
     def boss_name(self, chat_id):
         """First name of the /ask boss for fixed lines: seen in their messages, else asked once from Telegram
@@ -284,8 +295,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
             bot = next((b for b in self.bots if b.bot_id == reply_to), None)
             if bot:  # the first copy showed no addressee; this one is a reply to a character
                 record["direct"].add(bot.name)
-                record["reactions"].append((bot, RATE_LIMIT_EMOJI))
-                self.try_react(record, chat_id)
+                self.show_limited(record, chat_id, bot)
             return
         if record["line"] is None or reply_to is None or record["reply_to"] is not None:
             return

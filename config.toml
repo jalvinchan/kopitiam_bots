@@ -59,6 +59,7 @@ ask_wait_lines = [
     "Ok ok, checking. Don't go anywhere",
 ]
 closed_line = "Kaypoh closed for today. Save the story for tomorrow ah, I want to hear everything 👀"
+rate_limit_line = "Wah you type so fast, let me catch my breath 👀"   # said once when this user types over user_msgs_per_min; then reactions only
 failed_line = "Eh, my brain hang a while. Say again?"
 
 [[characters]]
@@ -70,6 +71,7 @@ text_emojis = []
 busy_line = "Wait lah, finish this one first. One debate at a time."
 refuse_line = "Aiyo, not enough energy left today for a debate. Tomorrow come, we fight properly."
 closed_line = "Stall closed already for today. Go eat proper dinner, tomorrow come again."
+rate_limit_line = "Slowly lah, Auntie only got two hands."   # said once when this user types over user_msgs_per_min; then reactions only
 failed_line = "Aiyo, Auntie phone hang again. Say one more time?"
 
 [[characters]]
@@ -79,4 +81,5 @@ aliases = ["Ah Lian", "Ahlian"]
 reaction_emojis = ["💅", "🤡", "😭", "🤣", "🔥"]
 text_emojis = ["💅", "🙄", "😌", "✨"]
 closed_line = "Closed for today, babes. Beauty sleep. Tomorrow 💅"
+rate_limit_line = "Chill, babes. One at a time 💅"   # said once when this user types over user_msgs_per_min; then reactions only
 failed_line = "Wait, my phone died for a sec. Again?"

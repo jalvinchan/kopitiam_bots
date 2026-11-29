@@ -16,6 +16,7 @@ class Bot:
     model: str
     closed_line: str
     failed_line: str
+    rate_limit_line: str
     persona: str
     token: str
     aliases: tuple = ()
@@ -52,6 +53,7 @@ def load_bots(config, default_model):
                 model=c.get("model", default_model),
                 closed_line=c["closed_line"],
                 failed_line=c["failed_line"],
+                rate_limit_line=c["rate_limit_line"],
                 persona=shared + "\n\n" + persona,
                 token=token,
                 aliases=tuple(c.get("aliases", [c["name"]])),

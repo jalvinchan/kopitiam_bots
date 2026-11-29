@@ -467,44 +467,76 @@ def test_unaddressed_jump_in_that_fails_stays_silent(monkeypatch):
 def limited_relay(monkeypatch, **extra):
     relay, calls = debate_relay(monkeypatch, user_msgs_per_min=0, ask_allowed_user_ids=[7], **extra)
     relay.generate = lambda *a, **k: pytest.fail("no LLM call for a dropped message")
+    clock = [datetime(2026, 11, 29, 10, 0)]
+    relay.clock = lambda tz=None: clock[0]
+    relay.test_clock = clock
     return relay, calls
 
 
-def only_reaction(calls, name, emoji="🙊"):
+def only_reaction(calls, name, emoji):
     assert [(n, m) for n, m, _ in calls] == [(name, "setMessageReaction")]
     assert calls[0][2]["reaction"] == [{"type": "emoji", "emoji": emoji}]
 
 
-def test_rate_limited_commands_get_a_reaction_from_their_character(monkeypatch):
-    for text, name in (("/ask", "Kaypoh"), ("/ask what is up", "Kaypoh"), ("/debate", "Auntie"), ("/debate kopi vs teh", "Auntie")):
+def only_line(calls, name, text):
+    assert [(n, m, p["text"]) for n, m, p in calls] == [(name, "sendMessage", text)]
+
+
+def test_first_rate_limited_message_gets_the_characters_line_then_reactions(monkeypatch):
+    for text, bot, emoji in (("/ask", K, "👀"), ("/debate kopi vs teh", A, "👍"), ("Ah Lian you there?", L, "💅")):
         relay, calls = limited_relay(monkeypatch)
         say(relay, 1, text)
-        only_reaction(calls, name)
+        only_line(calls, bot.name, f"{bot.id} slow down")
         assert relay.debating == set() and not relay.asking
+        calls.clear()
+        say(relay, 2, text)
+        only_reaction(calls, bot.name, emoji)  # the fixed first emoji of its set
+        calls.clear()
+        say(relay, 3, text)
+        only_reaction(calls, bot.name, emoji)  # the same one every time
 
 
-def test_rate_limited_news_command_reacts_for_kaypoh(monkeypatch):
+def test_rate_limit_line_comes_again_after_the_window_and_is_per_user_and_character(monkeypatch):
+    relay, calls = limited_relay(monkeypatch)
+    say(relay, 1, "/ask")
+    calls.clear()
+    relay.test_clock[0] += timedelta(seconds=59)
+    say(relay, 2, "/ask")
+    only_reaction(calls, "Kaypoh", "👀")
+    calls.clear()
+    say(relay, 3, "/debate kopi vs teh")  # another character has its own first line
+    only_line(calls, "Auntie", "auntie slow down")
+    calls.clear()
+    relay.test_clock[0] += timedelta(seconds=2)  # 61 seconds after the first line
+    say(relay, 4, "/ask")
+    only_line(calls, "Kaypoh", "kaypoh slow down")
+    calls.clear()
+    other = debate_update(5, "/ask")["message"]
+    other["from"] = dict(other["from"], id=8)  # another user is also over the limit: their own first line
+    relay.handle_update({"message": dict(other, message_id=501)}, K)
+    only_line(calls, "Kaypoh", "kaypoh slow down")
+
+
+def test_rate_limited_news_command_speaks_for_kaypoh(monkeypatch):
     relay, calls = limited_relay(monkeypatch, news_feeds=[{"name": "N", "url": "u"}])
     say(relay, 1, "/news")
-    only_reaction(calls, "Kaypoh")
+    only_line(calls, "Kaypoh", "kaypoh slow down")
 
 
-def test_rate_limited_reply_to_kaypoh_and_named_character_react(monkeypatch):
+def test_rate_limited_reply_to_kaypoh_gets_a_sign(monkeypatch):
     relay, calls = limited_relay(monkeypatch)
     say(relay, 1, "haha really meh", reply_to=K)
-    only_reaction(calls, "Kaypoh")
-    relay, calls = limited_relay(monkeypatch)
-    say(relay, 1, "Ah Lian you there?")
-    only_reaction(calls, "Ah Lian")
+    only_line(calls, "Kaypoh", "kaypoh slow down")
 
 
 def test_rate_limited_plain_chat_stays_quiet(monkeypatch):
     relay, calls = limited_relay(monkeypatch)
     say(relay, 1, "just chatting")
+    say(relay, 2, "just chatting")
     assert calls == []
 
 
-def test_rate_limited_reply_seen_only_in_a_late_copy_still_reacts_once(monkeypatch):
+def test_rate_limited_reply_seen_only_in_a_late_copy_still_gets_one_sign(monkeypatch):
     relay, calls = limited_relay(monkeypatch)
     msg = debate_update(1, "haha really meh")["message"]
     relay.handle_update({"message": dict(msg, message_id=101)}, A)  # this poller's copy has no reply info
@@ -512,7 +544,20 @@ def test_rate_limited_reply_seen_only_in_a_late_copy_still_reacts_once(monkeypat
     quoted = dict(msg, message_id=102, reply_to_message={"from": {"id": K.bot_id}, "text": "hi"})
     relay.handle_update({"message": quoted}, K)
     relay.handle_update({"message": dict(quoted, message_id=103)}, L)
-    only_reaction(calls, "Kaypoh")
+    only_line(calls, "Kaypoh", "kaypoh slow down")
+
+
+def test_closed_sign_wins_over_the_rate_limit_sign(monkeypatch):
+    relay, calls = limited_relay(monkeypatch, daily_call_cap=0)
+    say(relay, 1, "/ask")
+    only_line(calls, "Kaypoh", "kaypoh closed")  # the closed line, not the rate-limit line
+    calls.clear()
+    say(relay, 2, "/ask")
+    only_reaction(calls, "Kaypoh", "😴")  # within 30 minutes: sleepy reaction, not the fixed rate-limit emoji
+    calls.clear()
+    relay.test_clock[0] += timedelta(minutes=31)
+    say(relay, 3, "/ask")
+    only_line(calls, "Kaypoh", "kaypoh closed")
 
 
 def test_every_command_gets_a_line_after_the_daily_cap(monkeypatch):
