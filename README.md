@@ -159,7 +159,7 @@ Emoji inside a message: each character has a `text_emojis` list in `config.toml`
 
 ### Long-term memory of friends
 
-`memory = true`, `memory_every = 50`. Every `memory_every` human messages in a group, each character makes one LLM call to rewrite its notes about the humans (at most 10 short lines, in its own voice, facts from the chat only; the prompt forbids health, address and money details). Notes are saved in `data/state.json` and shown to that character as "Your notes about people" near the end of its request. Delete `data/state.json` (or the `notes` part) to wipe them.
+`memory = true`, `memory_every = 50`. Every `memory_every` human messages in a group, each character makes one LLM call to rewrite its notes about the humans (at most 10 short lines, in its own voice, facts from the chat only; the prompt forbids health, address and money details). Notes are saved in `data/state.json` and shown to that character as "What you remember about people" near the end of its request. Delete `data/state.json` (or the `notes` part) to wipe them.
 
 ### Group debates
 

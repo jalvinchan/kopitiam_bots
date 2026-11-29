@@ -122,8 +122,8 @@ def parse_notes(text, max_lines, max_line=200):
 
 
 def notes_line(lines):
-    """'Your notes about people:\n- ...\n', or '' when there are none."""
-    return "Your notes about people:\n" + "".join(f"- {line}\n" for line in lines) if lines else ""
+    """'What you remember about people:\n- ...\n', or '' when there are none."""
+    return "What you remember about people:\n" + "".join(f"- {line}\n" for line in lines) if lines else ""
 
 
 class MemoryMixin:

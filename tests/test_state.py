@@ -124,7 +124,7 @@ def test_parse_notes_cleans_bullets_and_caps_lines():
 
 def test_notes_line():
     assert notes_line([]) == ""
-    assert notes_line(["a", "b"]) == "Your notes about people:\n- a\n- b\n"
+    assert notes_line(["a", "b"]) == "What you remember about people:\n- a\n- b\n"
 
 
 def test_notes_and_counts_round_trip(tmp_path):
@@ -154,7 +154,7 @@ def test_notes_update_every_n_human_messages_and_reach_the_request(monkeypatch):
     assert relay.notes[-1]["auntie"] == ["Ali likes kopi", "Ali has a cat"]
     prompts.clear()
     relay.generate(A, -1)
-    assert "Your notes about people:\n- Ali likes kopi\n- Ali has a cat\nNow: " in prompts[0]
+    assert "What you remember about people:\n- Ali likes kopi\n- Ali has a cat\nNow: " in prompts[0]
     assert relay.counts[-1] == 3
 
 
