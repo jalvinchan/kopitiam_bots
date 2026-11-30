@@ -34,7 +34,7 @@ fi
 echo "Creating the venv and installing Python packages"
 [ -d "$APP_DIR/.venv" ] || python3 -m venv "$APP_DIR/.venv"
 "$APP_DIR/.venv/bin/pip" install -q --upgrade pip
-"$APP_DIR/.venv/bin/pip" install -q httpx anthropic
+"$APP_DIR/.venv/bin/pip" install -q -r "$APP_DIR/requirements.txt"
 
 # logs/ and data/ hold friends' messages: only the service user can read them.
 install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 700 "$APP_DIR/logs" "$APP_DIR/data"

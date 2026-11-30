@@ -1,0 +1,3 @@
+# Tested versions. Change them on purpose, then run the tests.
+anthropic==2.14.0
+httpx==0.29.0

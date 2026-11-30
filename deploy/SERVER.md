@@ -30,12 +30,12 @@ The relay moves from the laptop to an Oracle Cloud "Always Free" ARM VM in Singa
      IdentityFile ~/.ssh/kopitiam_oci
    ```
    The rest of this guide uses `ssh kopitiam`.
-6. On the server, make sure SSH takes keys only. Oracle's Ubuntu image does this already; check, and set it if needed:
+6. On the server, make sure SSH takes keys only. sshd keeps the first value it reads, and it reads the files in `sshd_config.d/` in name order, so the file name starts with `00-`:
    ```
-   sudo sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication)'   # both must say "no"
    echo 'PasswordAuthentication no
-   KbdInteractiveAuthentication no' | sudo tee /etc/ssh/sshd_config.d/90-keys-only.conf
+   KbdInteractiveAuthentication no' | sudo tee /etc/ssh/sshd_config.d/00-keys-only.conf
    sudo systemctl reload ssh
+   sudo sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication)'   # both must say "no"
    ```
    Keep your current session open and test a new `ssh kopitiam` before you log out.
 7. Optional: `sudo timedatectl set-timezone Asia/Singapore`, so log times read in Singapore time. The characters already get Singapore time from `timezone` in `config.toml`.
@@ -60,9 +60,9 @@ There is no git remote. The laptop pushes straight into the checkout on the serv
    ```
    sudo /opt/kopitiam/deploy/install.sh
    ```
-   It installs Python, git and tzdata, creates the system user `kopitiam`, the venv with the packages, `logs/` and `data/` (owned by `kopitiam`, mode 700), and the systemd unit. It does not enable or start the service. Run it again any time; it is safe to repeat.
+   It installs Python, git and tzdata, creates the system user `kopitiam`, the venv with the pinned packages from `requirements.txt`, `logs/` and `data/` (owned by `kopitiam`, mode 700), and the systemd unit. It does not enable or start the service. Run it again any time; it is safe to repeat.
 
-The code and `.venv` belong to `ubuntu`. The service user `kopitiam` can write only `logs/` and `data/`.
+The code belongs to `ubuntu`, `.venv` to `root`. The service user `kopitiam` can write only `logs/` and `data/`.
 
 ## 4. Copy secrets and settings (never through git)
 
@@ -90,7 +90,7 @@ Two relays on the same tokens fight over `getUpdates`: messages go to one or the
    pkill -f 'python -m kopitiam'
    pgrep -fl 'python -m kopitiam' || echo stopped
    ```
-   The laptop relay is started only by `./restart.sh` (detached, under `caffeinate`). Nothing starts it again by itself, but check: `launchctl list | grep -i kopitiam`, `ls ~/Library/LaunchAgents | grep -i kopitiam` and `crontab -l | grep -i kopitiam` must all show nothing. If a launchd plist exists (README, "Always on"), `launchctl unload` it and delete it. Do not run `./restart.sh` on the laptop again.
+   The laptop relay is started only by `./restart.sh` (detached, under `caffeinate`). Nothing starts it again by itself, but check: `launchctl list | grep -i kopitiam`, `ls ~/Library/LaunchAgents | grep -i kopitiam` and `crontab -l | grep -i kopitiam` must all show nothing. If a launchd plist exists (README, "Always on"), `launchctl unload` it and delete it. From now on no person and no bot (agent) may run `./restart.sh` or `python -m kopitiam` on the laptop. The simulator (`python -m kopitiam.sim`) is fine: it never polls Telegram.
 2. On the Mac, copy the newest state:
    ```
    scp data/state.json kopitiam:
@@ -118,7 +118,7 @@ The log lists the loaded config files and the bots. Then say `@your_kaypoh_bot h
 ## 7. Update later
 
 1. On the Mac: commit, then `git push server main`. The push updates the files in `/opt/kopitiam` (it is refused if someone changed files there by hand).
-2. On the server: `sudo systemctl restart kopitiam`. If the change adds Python packages, run `sudo /opt/kopitiam/deploy/install.sh` first. If it changes `deploy/kopitiam.service`, run `install.sh` too (it copies the unit and reloads systemd).
+2. On the server: `sudo systemctl restart kopitiam`. If the change adds or changes Python packages (`requirements.txt`), run `sudo /opt/kopitiam/deploy/install.sh` first. If it changes `deploy/kopitiam.service`, run `install.sh` too (it copies the unit and reloads systemd).
 3. Check as in step 6.
 
 Rollback: on the server, `git -C /opt/kopitiam log --oneline -5`, then `git -C /opt/kopitiam reset --hard <good commit>` and `sudo systemctl restart kopitiam`. Fix the problem on the Mac and push again; if the push is refused because the server is now behind, use `git push --force server main`.
@@ -153,6 +153,8 @@ Rollback: on the server, `git -C /opt/kopitiam log --oneline -5`, then `git -C /
    ```
    sudo -u kopitiam sudo -n -u kopitiam-ask -H /home/kopitiam-ask/.local/bin/claude -p "say hi" --tools ""
    sudo ls /opt/kopitiam/data && sudo -u kopitiam-ask ls /opt/kopitiam/data    # the second must fail: Permission denied
+   sudo -u kopitiam-ask cat /opt/kopitiam/.env                                   # must fail: Permission denied
+   sudo -u kopitiam-ask cat /opt/kopitiam/config.local.toml                      # must fail: Permission denied
    sudo systemctl restart kopitiam
    ```
 

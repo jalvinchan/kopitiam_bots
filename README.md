@@ -10,7 +10,7 @@ Three Telegram bots (Kaypoh, Auntie, Ah Lian) chat with you and your friends in 
 4. **Secrets.** `cp .env.example .env`, then fill in the key for your provider: `DEEPSEEK_API_KEY` ([platform.deepseek.com](https://platform.deepseek.com)) or `ANTHROPIC_API_KEY` ([console.anthropic.com](https://console.anthropic.com)). The other key can stay empty. Fill in and the three `TELEGRAM_TOKEN_*` values. `.env` is gitignored.
 5. **Install and run** (Python 3.11 or newer):
    ```
-   python3 -m venv .venv && .venv/bin/pip install httpx anthropic
+   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
    .venv/bin/python -m kopitiam
    ```
 6. **Find the group chat ID.** Send any message in the group. The log prints a line like `Unlisted group chat id -1001234567890 (My Group): add it to allowed_chat_ids ...`.
