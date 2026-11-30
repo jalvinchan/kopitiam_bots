@@ -158,10 +158,6 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
             self.seen[key] = record
             self.seen_order.append(key)
 
-            if not self.budget.allow_user(sender.get("id")):
-                log.info("Rate limit hit for user %s", sender.get("id"))
-                self.react_rate_limited(record, chat_id, sender.get("id"), msg["text"], reply_to)
-                return
             if sender.get("id") in self.ask_allowed and sender.get("first_name"):
                 self.boss_names[sender["id"]] = sender["first_name"]
             name = sender.get("first_name") or sender.get("username") or "Someone"
@@ -172,6 +168,10 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
             self.counts[chat_id] = self.counts.get(chat_id, 0) + 1
             self.save()
             log.info("Chat %s | %s: %r", chat_id, name, msg["text"])
+            if not self.budget.allow_user(sender.get("id")):  # in history like any message, but no reply
+                log.info("Rate limit hit for user %s", sender.get("id"))
+                self.react_rate_limited(record, chat_id, sender.get("id"), msg["text"], reply_to)
+                return
             ask = parse_ask(msg["text"], self.bots)
             if ask is not None:
                 self.start_ask(chat_id, sender.get("id"), ask)
@@ -298,6 +298,10 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
             self.try_react(record, chat_id)
         if record.get("command"):
             return  # a command never goes to chat routing, whatever the copy shows
+        if record.get("limited") and reply_to is not None and record["reply_to"] is None:
+            record["reply_to"] = reply_to
+            record["line"][0] = reply_label(record["name"], quoted, self.bots)
+            self.save()
         if record.get("limited") and reply_to is not None and not record["direct"]:
             bot = next((b for b in self.bots if b.bot_id == reply_to), None)
             if bot:  # the first copy showed no addressee; this one is a reply to a character

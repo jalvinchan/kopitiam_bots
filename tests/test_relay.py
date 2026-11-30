@@ -547,6 +547,28 @@ def test_rate_limited_reply_seen_only_in_a_late_copy_still_gets_one_sign(monkeyp
     only_line(calls, "Kaypoh", "kaypoh slow down")
 
 
+def test_rate_limited_message_lands_in_history_once_with_no_reply(monkeypatch):
+    relay, calls = limited_relay(monkeypatch)
+    relay.maybe_update_notes = lambda chat_id: pytest.fail("no notes update for a dropped message")
+    say(relay, 1, "Ah Lian you there?")  # every poller delivers a copy
+    only_line(calls, "Ah Lian", "ahlian slow down")  # the sign, no LLM reply (generate fails the test)
+    human = [line[:2] for line in relay.history.chats[-1] if line[0] == "Ali"]
+    assert human == [["Ali", "Ah Lian you there?"]]  # once, though three pollers saw it
+    assert "[Thu 1 Jan 07:30] Ali: Ah Lian you there?" in relay.history.render(-1)  # the message time
+    assert "] Ali: Ah Lian you there?" in relay.history.render_buffer(-1)
+    assert relay.counts[-1] == 1 and relay.members[-1] == {"7": "Ali"}
+
+
+def test_rate_limited_late_copy_with_reply_info_updates_the_speaker_label(monkeypatch):
+    relay, calls = limited_relay(monkeypatch)
+    msg = debate_update(1, "haha really meh")["message"]
+    relay.handle_update({"message": dict(msg, message_id=101)}, A)  # this copy has no reply info
+    quoted = dict(msg, message_id=102, reply_to_message={"from": {"id": K.bot_id}, "text": "hi"})
+    relay.handle_update({"message": quoted}, K)
+    human = [line[0] for line in relay.history.chats[-1] if line[1] == "haha really meh"]
+    assert human == ['Ali (replying to Kaypoh: "hi")']
+
+
 def test_closed_sign_wins_over_the_rate_limit_sign(monkeypatch):
     relay, calls = limited_relay(monkeypatch, daily_call_cap=0)
     say(relay, 1, "/ask")
