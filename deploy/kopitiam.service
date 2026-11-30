@@ -1,0 +1,30 @@
+# Kopitiam Telegram relay (long polling). Installed by deploy/install.sh.
+[Unit]
+Description=Kopitiam Telegram persona relay
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=kopitiam
+Group=kopitiam
+WorkingDirectory=/opt/kopitiam
+ExecStart=/opt/kopitiam/.venv/bin/python -m kopitiam
+Restart=always
+RestartSec=10
+# The app writes and rotates its own log in logs/; journald gets stdout/stderr (crash tracebacks).
+
+# Hardening. /usr, /boot and /etc are read-only. The code and .venv belong to the admin user,
+# so the kopitiam user can write only logs/ and data/ there (file owners, see install.sh).
+ProtectSystem=full
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+# Left out on purpose, because /ask runs "sudo -u kopitiam-ask claude ..." and the child shares this sandbox:
+# - NoNewPrivileges / RestrictSUIDSGID: they block sudo (setuid).
+# - ProtectHome: it hides /home, where the claude CLI and its login live for the kopitiam-ask user.
+# - ProtectSystem=strict: it makes /run and /var read-only, which sudo and the claude CLI may need.
+
+[Install]
+WantedBy=multi-user.target
