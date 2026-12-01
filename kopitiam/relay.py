@@ -328,7 +328,8 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
     def reply(self, bot, chat_id, instruction=None, direct=False, record=None):
         """One LLM reply. Returns its text, or None (cap reached, or the call failed).
         A failed call on a direct message or command says the character's failed line, except on a network error:
-        then nothing is posted (the network is down, and a late "say again?" only confuses).
+        then nothing is posted (the network is down, and a late "say again?" only confuses). /ask is the exception
+        on purpose: the owner typed a command, so its caller still posts ASK_FAILED_LINE when this returns None.
         If the cap runs out here, a directly addressed character gives its closed sign (`record`: the message, for the 😴 reaction)."""
         if self.budget.take_call(chat_id) == "closed":
             if direct:
