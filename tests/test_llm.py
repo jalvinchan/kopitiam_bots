@@ -87,3 +87,16 @@ def test_claude_connection_error_counts_as_network_error():
     anthropic = pytest.importorskip("anthropic")
     call = Flaky(anthropic.APIConnectionError(request=httpx.Request("POST", "https://example.invalid")))
     assert with_retries(call, sleep=lambda s: None, clock=lambda: 0) == "ok"
+
+
+def test_claude_client_has_no_sdk_retries(monkeypatch, tmp_path):
+    # with_retries retries; SDK retries on top would multiply the tries, all under the relay lock
+    anthropic = pytest.importorskip("anthropic")
+    from kopitiam.relay import Relay
+
+    built = []
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: built.append(kw))
+    settings = dict(allowed_chat_ids=[-1], jump_in_chance=0.0, max_chain=1, max_tokens=10,
+                    history_size=30, daily_call_cap=100, user_msgs_per_min=100)
+    Relay({"settings": settings}, [K, A, L], "claude", "key", tmp_path / "state.json")
+    assert built[0]["max_retries"] == 0

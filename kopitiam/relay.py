@@ -79,7 +79,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         else:
             import anthropic  # only needed for the claude provider
 
-            self.llm = anthropic.Anthropic(api_key=api_key, timeout=60)
+            self.llm = anthropic.Anthropic(api_key=api_key, timeout=60, max_retries=0)  # with_retries does the retrying
             self.call_provider = self.complete_claude
         self.history = History(s["history_size"], buffer_max=s.get("memory_buffer_max", 200))
         self.members = {}  # chat id -> {user id: first name} of humans who have spoken
