@@ -2,7 +2,8 @@
 
 import pytest
 from kopitiam.routing import reply_reason
-from kopitiam.llm import pick_provider
+import httpx
+from kopitiam.llm import NetworkError, pick_provider, with_retries
 from helpers import K, A, L
 
 
@@ -33,3 +34,56 @@ def test_reply_reason():
     assert reply_reason("hi Auntie", None, A) == "name"
     assert reply_reason("hello", 3, L) == "reply-to"
     assert reply_reason("hello", None, K) == "jump-in"
+
+
+# --- retries on network errors ---
+
+
+class Flaky:
+    """A call that raises the given errors in turn, then returns "ok"."""
+
+    def __init__(self, *errors):
+        self.errors = list(errors)
+        self.tries = 0
+
+    def __call__(self):
+        self.tries += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return "ok"
+
+
+def test_retry_after_network_errors_then_success():
+    waits = []
+    call = Flaky(httpx.ConnectError("x"), httpx.ReadError("x"))
+    assert with_retries(call, sleep=waits.append, clock=lambda: 0) == "ok"
+    assert call.tries == 3 and waits == [1, 3]
+
+
+def test_network_error_on_every_try_raises_network_error_after_three_tries():
+    call = Flaky(*[httpx.ConnectError("x")] * 5)
+    with pytest.raises(NetworkError):
+        with_retries(call, sleep=lambda s: None, clock=lambda: 0)
+    assert call.tries == 3
+
+
+def test_other_errors_are_not_retried():
+    call = Flaky(RuntimeError("bad answer"))
+    with pytest.raises(RuntimeError):
+        with_retries(call, sleep=lambda s: None, clock=lambda: 0)
+    assert call.tries == 1
+
+
+def test_no_retry_when_the_first_try_took_too_long():
+    # The laptop slept during the call: a retry would answer far too late
+    times = iter([0, 600])
+    call = Flaky(httpx.ReadError("x"))
+    with pytest.raises(NetworkError):
+        with_retries(call, sleep=lambda s: None, clock=lambda: next(times))
+    assert call.tries == 1
+
+
+def test_claude_connection_error_counts_as_network_error():
+    anthropic = pytest.importorskip("anthropic")
+    call = Flaky(anthropic.APIConnectionError(request=httpx.Request("POST", "https://example.invalid")))
+    assert with_retries(call, sleep=lambda s: None, clock=lambda: 0) == "ok"

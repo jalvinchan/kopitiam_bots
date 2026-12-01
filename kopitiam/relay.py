@@ -16,7 +16,7 @@ from .debate import DEBATE_HINT, DebateMixin, parse_debate
 from .menu import MenuMixin
 from .news import NewsMixin, parse_news
 from .config import STATE_PATH
-from .llm import LlmMixin
+from .llm import LlmMixin, NetworkError
 from .routing import (
     Budget, ClosedNotices, DailyCounter, message_key, opener_instruction, parse_active_hours,
     decide_responders, is_command, pick_reaction, reply_reason, run_chain, should_open,
@@ -75,12 +75,12 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
                 headers={"Authorization": f"Bearer {api_key}"},
                 timeout=60,
             )
-            self.complete = self.complete_deepseek
+            self.call_provider = self.complete_deepseek
         else:
             import anthropic  # only needed for the claude provider
 
             self.llm = anthropic.Anthropic(api_key=api_key, timeout=60)
-            self.complete = self.complete_claude
+            self.call_provider = self.complete_claude
         self.history = History(s["history_size"], buffer_max=s.get("memory_buffer_max", 200))
         self.members = {}  # chat id -> {user id: first name} of humans who have spoken
         self.notes = {}  # chat id -> {bot id: [note lines about the humans]}
@@ -327,7 +327,8 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
 
     def reply(self, bot, chat_id, instruction=None, direct=False, record=None):
         """One LLM reply. Returns its text, or None (cap reached, or the call failed).
-        A failed call on a direct message or command says the character's failed line.
+        A failed call on a direct message or command says the character's failed line, except on a network error:
+        then nothing is posted (the network is down, and a late "say again?" only confuses).
         If the cap runs out here, a directly addressed character gives its closed sign (`record`: the message, for the 😴 reaction)."""
         if self.budget.take_call(chat_id) == "closed":
             if direct:
@@ -336,6 +337,9 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         text = None
         try:
             text = self.generate(bot, chat_id, instruction)
+        except NetworkError as e:
+            log.warning("%s LLM network error after retries: %s; nothing posted", bot.name, e)
+            return None
         except Exception as e:
             log.warning("%s LLM error: %s", bot.name, type(e).__name__)
         if not text:

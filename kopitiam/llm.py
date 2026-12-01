@@ -1,10 +1,53 @@
 """LLM provider choice and calls (DeepSeek or Claude), and the prompt for one reply."""
 
+import logging
+import time
 from zoneinfo import ZoneInfo
+
+import httpx
 
 from .characters import clean_reply, enforce_emoji, now_line, pick_event
 from .state import members_line, notes_line
 
+
+
+log = logging.getLogger("kopitiam")
+
+RETRY_WAITS_S = (1, 3)  # wait before each retry of a call that failed on the network
+RETRY_WINDOW_S = 30  # no retry once this long (wall clock) has passed since the first try: the reply would come too late
+
+
+class NetworkError(Exception):
+    """The LLM call failed on the network on every try."""
+
+
+def is_network_error(error):
+    """True for a dropped or timed-out connection (DeepSeek through httpx, or the Anthropic SDK)."""
+    if isinstance(error, httpx.TransportError):
+        return True
+    try:
+        import anthropic
+    except ImportError:
+        return False
+    return isinstance(error, anthropic.APIConnectionError)  # also covers APITimeoutError
+
+
+def with_retries(call, sleep=None, clock=None, waits=RETRY_WAITS_S, window=RETRY_WINDOW_S):
+    """Return call(). After a network error, wait and try again, once per entry in `waits`, while less than
+    `window` seconds have passed since the first try. `clock` is wall-clock time, so a laptop that slept
+    during the call counts as late. Raises NetworkError when every try failed; other errors pass through."""
+    sleep, clock = sleep or time.sleep, clock or time.time
+    start = clock()
+    for wait in (*waits, None):
+        try:
+            return call()
+        except Exception as e:
+            if not is_network_error(e):
+                raise
+            if wait is None or clock() - start + wait >= window:
+                raise NetworkError(type(e).__name__) from e
+            log.info("LLM network error (%s): trying again in %ss", type(e).__name__, wait)
+            sleep(wait)
 
 
 PROVIDER_KEYS = {"deepseek": "DEEPSEEK_API_KEY", "claude": "ANTHROPIC_API_KEY"}
@@ -49,6 +92,10 @@ class LlmMixin:
         )
         text = self.complete(bot.model, self.system_prompt(bot), prompt)
         return enforce_emoji(clean_reply(text, bot.name), bot.text_emojis) or None
+
+    def complete(self, model, system, prompt, max_tokens=None):
+        """One provider call (`self.call_provider`), tried again on network errors (see with_retries)."""
+        return with_retries(lambda: self.call_provider(model, system, prompt, max_tokens))
 
     def complete_deepseek(self, model, system, prompt, max_tokens=None):
         resp = self.llm.post(

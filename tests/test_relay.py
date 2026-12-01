@@ -388,6 +388,30 @@ def test_failed_llm_on_direct_message_says_the_failed_line(monkeypatch):
     assert [p["text"] for _, _, p in calls] == ["ahlian failed", "ahlian failed"]
 
 
+def test_network_error_on_direct_message_posts_nothing(monkeypatch, caplog):
+    import httpx
+
+    relay, calls = debate_relay(monkeypatch)
+    tries = []
+    relay.call_provider = lambda *a: tries.append(1) or (_ for _ in ()).throw(httpx.ConnectError("down"))
+    monkeypatch.setattr("kopitiam.llm.time.sleep", lambda s: None)
+    say(relay, 1, "@ahlian_bot hi")
+    assert calls == [] and len(tries) == 3  # first try and two retries, then silence
+    assert "nothing posted" in caplog.text
+
+
+def test_network_error_in_an_opener_posts_nothing(monkeypatch):
+    import httpx
+
+    relay, calls = debate_relay(monkeypatch)
+    relay.call_provider = lambda *a: (_ for _ in ()).throw(httpx.ReadError("down"))
+    monkeypatch.setattr("kopitiam.llm.time.sleep", lambda s: None)
+    relay.last_activity[-1] = relay.now() - timedelta(hours=9)
+    relay.active_hours = (datetime.min.time(), datetime.max.time())
+    relay.maybe_open(-1)
+    assert calls == []
+
+
 def test_failed_llm_in_a_chain_or_opener_stays_silent(monkeypatch):
     relay, calls = debate_relay(monkeypatch)
     relay.generate = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down"))
