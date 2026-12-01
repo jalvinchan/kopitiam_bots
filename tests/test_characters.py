@@ -85,6 +85,34 @@ def test_shared_rules_no_repeated_push_or_tease():
     assert '"go sleep"' in shared and '"eat already"' in shared and "do not reuse a tease" in shared
 
 
+def test_shared_rules_goodnight_only_once_and_only_when_someone_leaves():
+    shared = persona("_shared")
+    assert "only when a human says they are going to sleep or the chat is winding down" in shared
+    assert "If anyone, you or another character, already said it in the chat above, nobody says it again" in shared
+    assert "The late hour alone is never a reason" in shared
+    assert "never tell off another character for not saying it" in shared
+    assert "do not push it to tomorrow" in shared
+    assert "the part of day is background, not a topic" in shared
+
+
+def test_shared_rules_used_tease_is_used_up_for_every_character():
+    shared = persona("_shared")
+    assert "A tease, joke, question or remark that any character already made in the chat above" in shared
+    assert "nobody uses it or a version of it again" in shared
+
+
+def test_shared_rules_no_guessed_facts_about_people():
+    shared = persona("_shared")
+    assert "Do not guess facts about a person (school, job, age, plans, where they are)" in shared
+
+
+def test_auntie_does_not_nag_about_sleep_on_her_own():
+    auntie = persona("auntie")
+    assert "so late still not sleeping" not in auntie
+    assert "sleep early" not in auntie and "stay up late" not in auntie
+    assert "Bedtime is not one of your nags" in auntie
+
+
 def test_kaypoh_one_question_in_three_never_repeats_never_roasts():
     kaypoh = persona("kaypoh")
     assert "1 reply in 3" in kaypoh and "Never repeat a question" in kaypoh
