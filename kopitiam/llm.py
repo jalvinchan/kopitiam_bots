@@ -63,6 +63,13 @@ def pick_provider(settings):
     return provider, PROVIDER_KEYS[provider], default_model
 
 
+# Said last, where the model pays most attention; the persona files say it too, but replies still repeated.
+REPEAT_REMINDER = (
+    "Do not repeat a goodnight or rest line, tease, question or phrase already used in the chat above; "
+    "answer a real question before teasing."
+)
+
+
 class LlmMixin:
     """Relay methods that build the prompt and call the provider."""
 
@@ -88,6 +95,7 @@ class LlmMixin:
             f"{notes_line(self.notes.get(chat_id, {}).get(bot.id, []))}"
             f"{self.event_line(bot)}"
             f"{now_line(self.now())}\n"
+            f"{REPEAT_REMINDER}\n"
             f"Write {bot.name}'s next message. {instruction + ' ' if instruction else ''}Reply with the message text only."
         )
         text = self.complete(bot.model, self.system_prompt(bot), prompt)

@@ -324,6 +324,17 @@ def test_instruction_reaches_the_prompt(monkeypatch):
     assert "next message. The chat has been quiet; start a conversation. Reply with" in seen[0]
 
 
+def test_repeat_reminder_sits_just_before_the_final_instruction(monkeypatch):
+    from kopitiam.llm import REPEAT_REMINDER
+    relay, _ = make_relay(monkeypatch, {})
+    seen = []
+    relay.complete = lambda model, system, prompt: seen.append(prompt) or "hi"
+    relay.generate(SimpleNamespace(id="auntie", name="Auntie", model="m", persona="p", text_emojis=()), -1)
+    lines = seen[0].splitlines()
+    assert lines[-2] == REPEAT_REMINDER
+    assert lines[-1].startswith("Write Auntie's next message.")
+
+
 def test_bot_by_id_finds_the_fixed_roles_and_falls_back_to_the_first(monkeypatch):
     from kopitiam.characters import bot_by_id
     assert bot_by_id(BOTS, "auntie") is A and bot_by_id(BOTS, "nobody") is BOTS[0]
