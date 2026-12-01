@@ -83,7 +83,7 @@ Sim `/ask` and replies use real LLM and claude usage.
 On a server (24/7, Oracle Cloud Always Free VM, systemd): see [deploy/SERVER.md](deploy/SERVER.md). Run only one relay per set of tokens.
 
 Simple: `caffeinate -i .venv/bin/python -m kopitiam` (stops when the terminal closes or you log out).
-Background: `./restart.sh` stops any running relay, starts it detached under caffeinate, and checks it started. Stop it with `pkill -f 'python -m kopitiam'`.
+Background: `./restart.sh` stops any running relay, starts it under caffeinate in a new session (so closing the shell that ran it does not kill it), and checks it started. Stop it with `pkill -f 'python -m kopitiam'`.
 
 Always on (macOS launchd). Save as `~/Library/LaunchAgents/com.kopitiam.plist`, fix the paths, then `launchctl load ~/Library/LaunchAgents/com.kopitiam.plist`:
 
