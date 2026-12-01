@@ -80,6 +80,11 @@ def test_shared_rules_latest_message_names_not_handles_and_time_only_when_given(
     assert "Never guess the time" in shared
 
 
+def test_shared_rules_no_repeated_push_or_tease():
+    shared = persona("_shared")
+    assert '"go sleep"' in shared and '"eat already"' in shared and "do not reuse a tease" in shared
+
+
 def test_kaypoh_one_question_in_three_never_repeats_never_roasts():
     kaypoh = persona("kaypoh")
     assert "1 reply in 3" in kaypoh and "Never repeat a question" in kaypoh

@@ -68,7 +68,9 @@ def test_timed_lines_survive_save_and_load(tmp_path):
 
 def test_members_line():
     assert members_line({}) == ""
-    assert members_line({"1": "Ali", "2": "Mei"}) == "People in this group: Ali, Mei\n"
+    line = members_line({"1": "Ali", "2": "Mei"})
+    assert line.startswith("People in this group: Ali, Mei. ") and line.endswith("\n")
+    assert "only by one of these names, or use no name" in line and "Never make up a name" in line
 
 
 def test_rename_updates_member_and_prompt_lists_members(monkeypatch):
@@ -81,7 +83,7 @@ def test_rename_updates_member_and_prompt_lists_members(monkeypatch):
     bot = SimpleNamespace(id="auntie", name="Auntie", model="m", persona="persona", text_emojis=())
     relay.generate(bot, -1)
     system, prompt = seen[0]
-    assert "People in this group: Jacob, Mei\nNow: " in prompt
+    assert "People in this group: Jacob, Mei. " in prompt and "Never make up a name.\nNow: " in prompt
     assert "Jacob" not in system and "Ali" not in prompt
 
 

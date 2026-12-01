@@ -111,8 +111,13 @@ def part_of_day(now):
 
 
 def now_line(now):
-    """'Now: Sun 13:05, afternoon'; `now` is a datetime in the group's time zone. Goes in every LLM prompt."""
-    return f"Now: {now:%a %H:%M}, {part_of_day(now)}"
+    """'Now: Sunday 29 Nov, 1:05 pm (afternoon), Singapore time'. `now` is a datetime in the group's time zone.
+    Goes in every LLM prompt. A 12-hour clock with am/pm, because a model misread '22:12' as '22 past 11'."""
+    hour = now.hour % 12 or 12
+    am_pm = "am" if now.hour < 12 else "pm"
+    zone = getattr(now.tzinfo, "key", "")
+    place = f", {zone.split('/')[-1].replace('_', ' ')} time" if zone else ""
+    return f"Now: {now:%A} {now.day} {now:%b}, {hour}:{now:%M} {am_pm} ({part_of_day(now)}){place}"
 
 
 def reply_label(name, quoted, bots, max_quote=200):

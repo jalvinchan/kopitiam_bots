@@ -91,7 +91,12 @@ def test_now_line_and_part_of_day_with_fixed_clock():
     from zoneinfo import ZoneInfo
 
     sunday = datetime(2026, 11, 29, 13, 5, tzinfo=ZoneInfo("Asia/Singapore"))
-    assert now_line(sunday) == "Now: Sun 13:05, afternoon"
+    assert now_line(sunday) == "Now: Sunday 29 Nov, 1:05 pm (afternoon), Singapore time"
+    # 12-hour clock: '22:12' was once misread as '22 past 11'
+    assert now_line(sunday.replace(hour=22, minute=12)) == "Now: Sunday 29 Nov, 10:12 pm (night), Singapore time"
+    assert now_line(sunday.replace(hour=0, minute=7)).startswith("Now: Sunday 29 Nov, 12:07 am (late night)")
+    assert now_line(sunday.replace(hour=12, minute=0)).startswith("Now: Sunday 29 Nov, 12:00 pm (lunchtime)")
+    assert now_line(datetime(2026, 11, 29, 9, 30)) == "Now: Sunday 29 Nov, 9:30 am (morning)"  # no zone: no place
     hours = {0: "late night", 4: "late night", 5: "morning", 10: "morning", 11: "lunchtime", 12: "lunchtime",
              13: "afternoon", 17: "afternoon", 18: "evening", 20: "evening", 21: "night", 23: "night"}
     assert {h: part_of_day(sunday.replace(hour=h)) for h in hours} == hours
@@ -106,7 +111,7 @@ def test_every_prompt_carries_the_local_time(monkeypatch):
     relay.complete = lambda model, system, prompt: prompts.append(prompt) or "hi"
     relay.generate(K, -1)
     relay.generate(K, -1, "Some instruction.")
-    assert all("Now: Sun 23:40, night\n" in p for p in prompts)
+    assert all("Now: Sunday 29 Nov, 11:40 pm (night), Singapore time\n" in p for p in prompts)
     assert "Now:" in open(__import__("kopitiam.characters", fromlist=["HERE"]).HERE / "personas" / "_shared.md").read()
 
 
@@ -438,7 +443,7 @@ def test_prompt_has_names_not_handles_and_the_local_time(monkeypatch):
     relay.generate(K, -1)
     system, prompt = seen[0]
     assert "@" not in system and "Auntie" in system and "Ah Lian" in system
-    assert "Now: Sun 22:22, night" in prompt
+    assert "Now: Sunday 29 Nov, 10:22 pm (night), Singapore time" in prompt
 
 
 def test_closed_name_plus_all_gives_the_sign_from_the_named_character(monkeypatch):

@@ -77,7 +77,8 @@ def headline_instruction(headline):
     return (
         f"The relay just posted this headline: {headline['title']} ({headline['source']}).{detail} "
         "Add ONE short gossip line about it, in character. Do not repeat the headline. "
-        "Do not invent facts beyond the headline."
+        "Do not invent facts beyond the headline. You do not know when it was published: "
+        "never say how new or old it is (no \"this morning\", \"just now\", \"fresh\")."
     )
 
 

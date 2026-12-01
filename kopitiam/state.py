@@ -111,8 +111,13 @@ def load_state(path, history, members, notes=None, counts=None):
 
 
 def members_line(names):
-    """'People in this group: Ali, Mei', or '' when nobody has spoken."""
-    return f"People in this group: {', '.join(names.values())}\n" if names else ""
+    """'People in this group: Ali, Mei. <name rule>', or '' when nobody has spoken."""
+    if not names:
+        return ""
+    return (
+        f"People in this group: {', '.join(names.values())}. "
+        "Call a human only by one of these names, or use no name. Never make up a name.\n"
+    )
 
 
 def parse_notes(text, max_lines, max_line=200):

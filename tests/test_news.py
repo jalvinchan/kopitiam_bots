@@ -80,6 +80,7 @@ def test_news_gives_kaypoh_newest_headlines_and_costs_one_call(monkeypatch):
     assert "MRT line & fares" in prompt and "Do not invent facts" in prompt and "ONE short gossip line" in prompt
     assert "Hawker" not in prompt and "Old bus news" not in prompt  # only the newest headline
     assert "Fares go up soon." in prompt and "<p>" not in prompt
+    assert "You do not know when it was published" in prompt  # once claimed "fresh this morning"
 
 
 def test_news_is_cached_for_30_minutes(monkeypatch):
