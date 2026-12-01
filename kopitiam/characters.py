@@ -7,6 +7,7 @@ import sys
 from dataclasses import dataclass
 
 from .config import HERE
+from .state import clock_12h
 
 
 @dataclass
@@ -112,12 +113,10 @@ def part_of_day(now):
 
 def now_line(now):
     """'Now: Sunday 29 Nov, 1:05 pm (afternoon), Singapore time'. `now` is a datetime in the group's time zone.
-    Goes in every LLM prompt. A 12-hour clock with am/pm, because a model misread '22:12' as '22 past 11'."""
-    hour = now.hour % 12 or 12
-    am_pm = "am" if now.hour < 12 else "pm"
+    Goes in every LLM prompt."""
     zone = getattr(now.tzinfo, "key", "")
     place = f", {zone.split('/')[-1].replace('_', ' ')} time" if zone else ""
-    return f"Now: {now:%A} {now.day} {now:%b}, {hour}:{now:%M} {am_pm} ({part_of_day(now)}){place}"
+    return f"Now: {now:%A} {now.day} {now:%b}, {clock_12h(now)} ({part_of_day(now)}){place}"
 
 
 def reply_label(name, quoted, bots, max_quote=200):

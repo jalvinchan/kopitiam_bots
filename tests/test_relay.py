@@ -125,13 +125,13 @@ def reply_update(quoted):
 def test_reply_to_bot_puts_quote_in_history(monkeypatch):
     relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
     relay.handle_update(reply_update({"text": "aiyo so expensive", "from": {"id": 2, "is_bot": True}}))
-    assert relay.history.render(-1) == '[Thu 1 Jan 07:46] Ali (replying to Auntie: "aiyo so expensive"): lol true'
+    assert relay.history.render(-1) == '[Thu 1 Jan 7:46 am] Ali (replying to Auntie: "aiyo so expensive"): lol true'
 
 
 def test_reply_to_human_uses_first_name(monkeypatch):
     relay, _ = make_relay(monkeypatch, {"Kaypoh": None, "Auntie": None, "Ah Lian": None})
     relay.handle_update(reply_update({"text": "hello", "from": {"id": 9, "first_name": "Bob"}}))
-    assert relay.history.render(-1) == '[Thu 1 Jan 07:46] Ali (replying to Bob: "hello"): lol true'
+    assert relay.history.render(-1) == '[Thu 1 Jan 7:46 am] Ali (replying to Bob: "hello"): lol true'
 
 
 def test_reply_quote_is_trimmed_and_flattened():
@@ -152,7 +152,7 @@ def test_late_copy_with_reply_info_makes_that_bot_answer_once(monkeypatch):
     relay.handle_update(reply_update({"text": "see you at 2am", "from": {"id": 2, "is_bot": True}}))  # Auntie's poller
     relay.handle_update(reply_update({"text": "see you at 2am", "from": {"id": 2, "is_bot": True}}))
     assert sent == ["Auntie"]
-    assert relay.history.render(-1) == '[Thu 1 Jan 07:46] Ali (replying to Auntie: "see you at 2am"): lol true'
+    assert relay.history.render(-1) == '[Thu 1 Jan 7:46 am] Ali (replying to Auntie: "see you at 2am"): lol true'
 
 
 def test_late_copy_does_not_double_reply_when_first_copy_had_it(monkeypatch):
@@ -583,7 +583,7 @@ def test_rate_limited_message_lands_in_history_once_with_no_reply(monkeypatch):
     only_line(calls, "Ah Lian", "ahlian slow down")  # the sign, no LLM reply (generate fails the test)
     human = [line[:2] for line in relay.history.chats[-1] if line[0] == "Ali"]
     assert human == [["Ali", "Ah Lian you there?"]]  # once, though three pollers saw it
-    assert "[Thu 1 Jan 07:30] Ali: Ah Lian you there?" in relay.history.render(-1)  # the message time
+    assert "[Thu 1 Jan 7:30 am] Ali: Ah Lian you there?" in relay.history.render(-1)  # the message time
     assert "] Ali: Ah Lian you there?" in relay.history.render_buffer(-1)
     assert relay.counts[-1] == 1 and relay.members[-1] == {"7": "Ali"}
 

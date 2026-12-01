@@ -12,13 +12,18 @@ log = logging.getLogger("kopitiam")
 NOTES_MAX_TOKENS = 1200  # thirty note lines; replies are capped lower by max_tokens in config.toml
 
 
+def clock_12h(when):
+    """'2:05 pm': the one clock format in prompts (a model misread '22:12' as '22 past 11')."""
+    return f"{when.hour % 12 or 12}:{when:%M} {'am' if when.hour < 12 else 'pm'}"
+
+
 def time_label(when):
-    """'Sun 29 Nov 14:05'"""
-    return f"{when:%a} {when.day} {when:%b %H:%M}"
+    """'Sun 29 Nov 2:05 pm'"""
+    return f"{when:%a} {when.day} {when:%b} {clock_12h(when)}"
 
 
 def render_line(line):
-    """'[Sun 29 Nov 14:05] fy: text', or 'fy: text' for a line without time."""
+    """'[Sun 29 Nov 2:05 pm] fy: text', or 'fy: text' for a line without time."""
     who, text, *when = line
     return f"[{when[0]}] {who}: {text}" if when else f"{who}: {text}"
 
@@ -29,7 +34,7 @@ def load_lines(lines):
 
 
 class History:
-    """Last `size` messages per chat, as [speaker, text, time]. `time` is a label like 'Sun 29 Nov 14:05'.
+    """Last `size` messages per chat, as [speaker, text, time]. `time` is a label like 'Sun 29 Nov 2:05 pm'.
     Lines saved before times existed have two items and show no time.
 
     A second buffer per chat holds every line since the last notes update, at most `buffer_max`
