@@ -101,6 +101,7 @@ class DebateMixin:
         else:
             self.debating.add(chat_id)
             self.last_topic[chat_id] = topic  # the picker does not suggest it again
+            self.close_other_pickers(chat_id)
             plan = build_plan(topic, self.kaypoh, self.ahlian, auntie, self.rng)
             log.info("Chat %s | debate starts: %r", chat_id, topic)
             self.say_fixed(auntie, chat_id, plan.opening)

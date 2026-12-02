@@ -1,5 +1,6 @@
 """Shared fakes and builders for the tests."""
 
+import itertools
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -63,10 +64,12 @@ def debate_relay(monkeypatch, **extra):
     relay, _ = make_relay(monkeypatch, {}, **extra)
     relay.reply = type(relay).reply.__get__(relay)
     calls = []
+    numbers = itertools.count(1)  # not len(calls): a test may clear the list
 
     def call(name, method, params):
         calls.append((name, method, params))
-        return {"message_id": 1000 + len(calls), "date": 5000 + len(calls)}  # what Telegram says about a sent message
+        n = next(numbers)
+        return {"message_id": 1000 + n, "date": 5000 + n}  # what Telegram says about a sent message
 
     relay.api = {b.id: SimpleNamespace(call=lambda method, _b=b, **p: call(_b.name, method, p)) for b in BOTS}
     return relay, calls

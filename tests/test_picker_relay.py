@@ -141,18 +141,48 @@ def test_reply_info_only_in_a_late_copy_still_starts_the_debate(group):
     assert len(group.started) == 1
 
 
-def test_tap_or_reply_during_a_debate(group):
+def test_tap_during_a_debate_shows_the_busy_popup(group):
     picker = open_picker(group)
     group.relay.debating.add(-1)
     tap(group, picker)
     assert [(m, p.get("text")) for _, m, p in group.calls] == [("answerCallbackQuery", BUSY_TEXT)]
-    group.relay.debating.clear()
-    tap(group, picker, "debate:own")
-    group.relay.debating.add(-1)
+
+
+@pytest.mark.parametrize("path", ["typed", "tap", "own"])
+def test_a_debate_started_by_any_path_closes_the_other_pickers(group, path):
+    waiting = open_picker(group, 1)
+    tap(group, waiting, "debate:own", name="Cat", user_id=9)
+    idle = open_picker(group, 2)
+    if path == "typed":
+        group.relay.handle_update(debate_update(4, "/debate kopi vs teh"), K)
+    else:
+        starter = open_picker(group, 3)
+        if path == "tap":
+            tap(group, starter)
+        else:
+            tap(group, starter, "debate:own")
+            topic_reply(group, starter, 4, "kopi vs teh")
+    assert len(group.started) == 1
+    closed = [p["message_id"] for p in of(group, "editMessageText") if p["text"] == CLOSED_TEXT]
+    assert closed == [waiting.message_id, idle.message_id]
+    assert all("reply_markup" not in p for p in of(group, "editMessageText"))  # so the buttons go
     group.calls.clear()
-    topic_reply(group, picker, 2, "teh")
-    assert [p["text"] for p in of(group, "sendMessage")] == ["wait lah"]
-    assert of(group, "editMessageText") == [] and group.started == []
+    tap(group, idle)
+    assert [(m, p.get("text")) for _, m, p in group.calls] == [("answerCallbackQuery", CLOSED_TEXT)]
+    chatted = []
+    group.relay.reply = lambda bot, *a, **k: chatted.append(bot.name)
+    update = reply(5, "durian or not", waiting.prompt_sent_at, OWN_PROMPT)
+    update["message"]["from"]["id"] = 9
+    group.relay.handle_update(update, K)
+    assert chatted == ["Auntie"] and len(group.started) == 1
+
+
+def test_a_refused_debate_leaves_the_other_pickers_open(group):
+    picker = open_picker(group)
+    group.relay.budget.daily_cap = 0
+    group.relay.handle_update(debate_update(2, "/debate kopi vs teh"), K)
+    assert group.started == [] and of(group, "editMessageText") == []
+    assert list(group.relay.pickers.pickers) == [(-1, picker.message_id)]
 
 
 def test_tap_on_an_old_picker_shows_only_a_popup(group):

@@ -129,6 +129,18 @@ def test_reply_to_the_picker_message_is_not_a_topic():
         assert b.find_reply(-1, BEN, {**QUOTED, "text": text}, 2, NOW) is None
 
 
+def test_close_chat_drops_the_open_and_typing_pickers_of_that_chat_only():
+    b = book()
+    for chat_id, message_id in ((-1, 51), (-1, 52), (-2, 53)):
+        b.add(Picker(chat_id, message_id, ["a", "b", "c"], NOW))
+    typing = tap(b, OWN_DATA).picker
+    tap(b, message_id=51)  # used
+    still_open = b.pickers[-1, 52]
+    assert b.close_chat(-1) == [typing, still_open]
+    assert set(b.pickers) == {(-1, 51), (-2, 53)}
+    assert tap(b, message_id=52).kind == "closed"
+
+
 def test_expire_returns_unused_pickers_and_drops_all():
     b = book()
     for message_id in (51, 52):

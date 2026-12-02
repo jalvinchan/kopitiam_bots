@@ -73,11 +73,15 @@ class PickerMixin:
         if picker is None:
             return False
         topic = clean_topic(text)
-        if chat_id not in self.debating:  # else start_debate says the busy line and the picker stays
-            picker.state = USED
-            self.edit_picker(picker, picked_text(topic, name))
+        picker.state = USED
+        self.edit_picker(picker, picked_text(topic, name))
         self.start_debate(chat_id, topic)
         return True
+
+    def close_other_pickers(self, chat_id):
+        """A debate started: the chat's unused pickers close. The one that started it is used already."""
+        for picker in self.pickers.close_chat(chat_id):
+            self.edit_picker(picker, CLOSED_TEXT)
 
     def close_expired_pickers(self):
         """From the timer: nobody picked or typed a topic in time. The edit also removes any buttons."""

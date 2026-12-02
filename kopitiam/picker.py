@@ -105,8 +105,14 @@ class PickerBook:
                 return p
         return None
 
+    def close_chat(self, chat_id):
+        """Drop the chat's unused pickers (a debate started). Returns them: their message needs the closed text."""
+        return self.drop(lambda p: p.chat_id == chat_id and p.state != USED)
+
     def expire(self, now):
         """Drop old pickers. Returns the unused ones (open or waiting for text): their message needs the closed text."""
-        old = [key for key, p in self.pickers.items() if p.expired(now)]
-        dropped = [self.pickers.pop(key) for key in old]
-        return [p for p in dropped if p.state != USED]
+        return [p for p in self.drop(lambda p: p.expired(now)) if p.state != USED]
+
+    def drop(self, matches):
+        keys = [key for key, p in self.pickers.items() if matches(p)]
+        return [self.pickers.pop(key) for key in keys]
