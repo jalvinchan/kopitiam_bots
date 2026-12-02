@@ -3,7 +3,7 @@
 import logging
 
 from .config import HERE
-from .debate import clean_topic
+from .debate import clean_topic, is_topic
 from .picker import (
     BUSY_TEXT, CLOSED_TEXT, OWN_PROMPT, OWN_PROMPT_MENTION, PICKER_PROMPT, USED, Picker, choose_topics,
     keyboard, parse_topics, picked_text, typing_text,
@@ -66,13 +66,14 @@ class PickerMixin:
             picker.prompt_sent_at = sent["date"]
 
     def reply_as_topic(self, chat_id, user_id, name, quoted, text):
-        """If this reply answers the user's own live picker, it is the topic: start the debate and return True."""
+        """If this reply answers the user's own live picker, it is the topic: start the debate and return True.
+        A reply that is no topic is normal chat, and the picker keeps waiting."""
         if not self.debate_on:
             return False
         picker = self.pickers.find_reply(chat_id, user_id, quoted, self.auntie.bot_id, self.now())
-        if picker is None:
-            return False
         topic = clean_topic(text)
+        if picker is None or not is_topic(topic):
+            return False
         picker.state = USED
         self.edit_picker(picker, picked_text(topic, name))
         self.start_debate(chat_id, topic)

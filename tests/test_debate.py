@@ -3,7 +3,7 @@
 import pytest
 from types import SimpleNamespace
 from datetime import datetime, timedelta
-from kopitiam.debate import build_plan, parse_debate, parse_sides
+from kopitiam.debate import build_plan, clean_topic, is_topic, parse_debate, parse_sides
 from helpers import K, A, L, BOTS, USERNAMES, debate_relay, debate_update
 
 
@@ -17,6 +17,20 @@ def test_parse_debate():
     assert parse_debate("/debate@other_bot", USERNAMES) is None
     assert parse_debate("let's /debate kopi", USERNAMES) is None
     assert parse_debate("/debatexyz kopi", USERNAMES) is None
+
+
+def test_a_long_topic_is_cut_at_a_word_boundary():
+    assert clean_topic("x" * 200) == "x" * 200
+    assert clean_topic("abcd " * 60) == "abcd " * 39 + "abcd…"  # 200 characters
+    assert clean_topic("a" * 197 + " bc def") == "a" * 197 + "…"  # "bc" ends past the room for "…"
+    assert clean_topic("x" * 300) == "x" * 199 + "…"
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("teh", True), ("K9s", True), ("a b", True), ("ok", False), ("??", False), ("?!?!", False), ("🔥🔥🔥", False), ("", False),
+])
+def test_is_topic(text, expected):
+    assert is_topic(text) is expected
 
 
 def plan_for(topic, seed=1):

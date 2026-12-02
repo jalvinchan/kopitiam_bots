@@ -10,6 +10,8 @@ log = logging.getLogger("kopitiam")
 DEBATE_ROUNDS = 2
 DEBATE_CALLS = DEBATE_ROUNDS * 2 + 1  # four argument lines and one verdict
 MAX_SIDE_CHARS = 60
+MIN_TOPIC_CHARS = 3
+MAX_TOPIC_CHARS = 200
 
 DEBATE_OPENING = "Okay, {a} says {x}, {b} says {y}. Two rounds, then you all vote. Start!"
 DEBATE_OPENING_NO_SIDES = "Okay, {a} says yes, {b} says no. Two rounds. Start!"
@@ -28,8 +30,18 @@ def parse_debate(text, usernames):
 
 
 def clean_topic(text):
-    """One line, at most 200 characters."""
-    return " ".join(text.split())[:200]
+    """One line, at most MAX_TOPIC_CHARS: a longer one is cut at a word boundary and ends with "…"."""
+    topic = " ".join(text.split())
+    if len(topic) <= MAX_TOPIC_CHARS:
+        return topic
+    head = topic[:MAX_TOPIC_CHARS]
+    cut = head.rfind(" ")  # the last word may be half a word
+    return (head[:cut] if cut > 0 else head[:-1]) + "…"  # one huge word: cut inside it
+
+
+def is_topic(topic):
+    """False for a typed reply too small to debate, such as "??" or "ok"."""
+    return len(topic) >= MIN_TOPIC_CHARS and any(c.isalnum() for c in topic)
 
 
 def parse_sides(topic):

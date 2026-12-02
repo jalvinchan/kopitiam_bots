@@ -132,6 +132,17 @@ def test_someone_elses_reply_to_what_topic_is_normal_chat(group):
     assert group.started == [] and of(group, "editMessageText") == []
 
 
+@pytest.mark.parametrize("text", ["??", "ok"])
+def test_a_reply_too_small_for_a_topic_is_normal_chat_and_the_box_stays_open(group, text):
+    chatted = []
+    group.relay.reply = lambda bot, *a, **k: chatted.append(bot.name)
+    picker = own_topic(group)
+    topic_reply(group, picker, 2, text)
+    assert chatted == ["Auntie"] and group.started == [] and of(group, "editMessageText") == []
+    topic_reply(group, picker, 3, "kopi vs teh")
+    assert len(group.started) == 1
+
+
 def test_reply_info_only_in_a_late_copy_still_starts_the_debate(group):
     picker = own_topic(group)
     group.relay.handle_update(debate_update(2, "teh vs kopi"), K)
