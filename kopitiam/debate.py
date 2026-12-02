@@ -121,7 +121,8 @@ def build_plan(topic, kaypoh, ahlian, auntie, rng):
     verdict = (
         auntie,
         f"You are the host and judge of the debate on: {topic}. {pair_text}. "
-        "Give your verdict in one or two short lines: who argued better, or a draw. Be fair and in character.",
+        "Judge only the arguments made since your opening line for this debate. Who won earlier debates does not count: "
+        "favour neither by habit. Say who argued better, or call a draw. One or two short lines, in character.",
     )
     return DebatePlan(opening, turns, verdict, poll)
 

@@ -121,6 +121,13 @@ def test_two_sided_plan_ends_with_aunties_verdict_and_a_poll_of_the_two_sides():
     assert plan.poll == ("Kopi or teh?", ["kopi", "teh"])
 
 
+@pytest.mark.parametrize("topic", ["kopi vs teh", "pineapple on pizza", "who will win"])
+def test_verdict_is_on_this_debate_only_and_may_be_a_draw(topic):
+    instruction = plan_for(topic).verdict[1]
+    assert "only the arguments made since your opening line" in instruction
+    assert "earlier debates does not count" in instruction and "call a draw" in instruction
+
+
 def test_one_sided_plan_is_for_against_and_has_no_poll():
     plan = plan_for("pineapple on pizza")
     assert [b.name for b, _ in plan.turns] == ["Kaypoh", "Ah Lian", "Kaypoh", "Ah Lian"]

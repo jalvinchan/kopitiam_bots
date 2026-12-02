@@ -168,7 +168,7 @@ Emoji inside a message: each character has a `text_emojis` list in `config.toml`
 
 `debate = true`. A human message `/debate <topic>` (or `/debate@<one of our bots> <topic>`) starts a debate. Kaypoh and Ah Lian argue, Auntie hosts and judges.
 
-- `/debate kopi vs teh` (also `or`, `/`): two sides, handed out at random. Auntie opens with a fixed line that names who has which side. 2 rounds (Kaypoh, Ah Lian, Kaypoh, Ah Lian), 1-2 lines each; every turn repeats the topic and that character's side. Auntie ends with a verdict, then a poll "Kopi or teh?" with the two sides.
+- `/debate kopi vs teh` (also `or`, `/`): two sides, handed out at random. Auntie opens with a fixed line that names who has which side. 2 rounds (Kaypoh, Ah Lian, Kaypoh, Ah Lian), 1-2 lines each; every turn repeats the topic and that character's side. Auntie ends with a verdict (on the arguments of this debate only; a draw is allowed), then a poll "Kopi or teh?" with the two sides.
 - Options inside a question are the sides ("Which is nicer, prata or thosai"). A "who/which/what/where" question, or an "is it X or Y" one that gives no clean pair, has no fixed sides: Auntie says each picks a different answer, and Ah Lian must name another answer than Kaypoh. No poll.
 - A yes/no `/debate <topic>` (for example "pineapple on pizza"): a coin toss makes one of Kaypoh and Ah Lian for it and the other against it, Auntie judges. No poll.
 - 5 LLM calls (4 lines and the verdict). Refused with Auntie's `refuse_line` (no LLM call) if fewer than 5 remain in that group's `daily_call_cap`. One debate at a time per group: a second `/debate` gets Auntie's `busy_line`.
