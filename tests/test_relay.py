@@ -182,6 +182,27 @@ def test_command_late_copy_replying_to_a_character_gets_no_chat_reply(monkeypatc
     assert not [c for c in calls if c[0] == "Kaypoh" and c[2].get("text") and "an answer" in c[2]["text"]]
 
 
+@pytest.mark.parametrize("text, extra", [
+    ("/ask tell me more around there", {}),
+    ("/ask tell me more around there", {"user_msgs_per_min": 0}),  # dropped by the rate limit
+    ("/ask tell me more around there", {"daily_call_cap": 0}),
+    ("/ask", {}),  # opens the box
+    ("/start", {}),  # a command we do not know
+])
+def test_command_seen_twice_without_then_once_with_reply_info_never_reaches_chat(monkeypatch, text, extra):
+    # The order seen in a live double reply: two copies without reply info, then one that replies to Kaypoh.
+    relay, calls = debate_relay(monkeypatch, ask_allowed_user_ids=[7], jump_in_chance=1.0, **extra)
+    relay.generate = lambda *a, **k: pytest.fail("a command must not reach chat")
+    monkeypatch.setattr("threading.Thread", lambda target, args, daemon: SimpleNamespace(start=lambda: None))
+    bare = debate_update(1, text)["message"]
+    relay.handle_update({"message": dict(bare, message_id=101)}, A)
+    relay.handle_update({"message": dict(bare, message_id=102)}, L)
+    posted = len(calls)
+    quoted = {"from": {"id": K.bot_id}, "text": "an answer"}
+    relay.handle_update({"message": dict(bare, message_id=103, reply_to_message=quoted)}, K)
+    assert [m for _, m, _ in calls[posted:] if m == "sendMessage"] == []
+
+
 def test_plain_text_late_copy_reply_to_a_character_still_gets_a_chat_reply(monkeypatch):
     relay, sent = make_relay(monkeypatch, {"Kaypoh": "k", "Auntie": "a", "Ah Lian": "l"})
     late_reply_copies(relay, "really? tell me more")
