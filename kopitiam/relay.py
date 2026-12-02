@@ -150,7 +150,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, 
             if len(self.seen_order) == self.seen_order.maxlen:
                 self.seen.pop(self.seen_order[0], None)
             record = {"line": None, "reply_to": reply_to, "kind": "none", "direct": set(), "reactions": [],
-                      "ids": self.pickers.held.pop(key, {}),
+                      "ids": self.pickers.release(key),
                       "command": is_command(msg["text"])}
             if poller:
                 record["ids"][poller.id] = msg["message_id"]
@@ -315,6 +315,8 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, 
         record["reply_to"] = reply_to
         record["line"][0] = reply_label(record["name"], quoted, self.bots)
         self.save()
+        # Fallback only: hold_for_host normally makes the host's copy the one that is handled. This is for a reply
+        # box that opened after the first copy was already handled.
         if msg and self.reply_as_typed(chat_id, msg["from"], record["name"], quoted, msg["text"]):
             return
         bot = next((b for b in self.bots if b.bot_id == reply_to), None)

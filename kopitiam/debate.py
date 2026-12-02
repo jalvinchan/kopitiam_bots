@@ -17,7 +17,9 @@ DEBATE_OPENING = "Okay, {a} says {x}, {b} says {y}. Two rounds, then you all vot
 DEBATE_OPENING_NO_SIDES = "Okay, {a} says yes, {b} says no. Two rounds. Start!"
 DEBATE_OPENING_OPEN = "Okay, {a} and {b} each pick a different answer. Two rounds. Start!"
 
-SIDES_SPLIT = re.compile(r"\s+vs\.?\s+|\s+or\s+|\s*/\s*", re.IGNORECASE)
+# "/" splits only with spaces around it ("kopi / teh") or letters on both sides ("kopi/teh", not "24/7")
+SIDES_SPLIT = re.compile(r"\s+vs\.?\s+|\s+or\s+|\s+/\s+|(?<=[^\W\d_])/(?=[^\W\d_])", re.IGNORECASE)
+LABEL = re.compile(r"^[^\W\d_]+:\s+")  # a leading "word:" label, as in "Lunch: prata or thosai"
 WH_WORD = r"(?:who|whom|whose|which|where|what(?!\s+if\b))"
 # "Who is better, kopi or teh" and "Kopi or teh, which is better": the options are without the question around them
 LEAD_IN = re.compile(r"^(?:if|who|which|what|where)\b[^,:?]*[,:?]\s*", re.IGNORECASE)
@@ -53,22 +55,29 @@ def is_topic(topic):
     return len(topic) >= MIN_TOPIC_CHARS and any(c.isalnum() for c in topic)
 
 
+def split_options(topic):
+    """The options a topic names, without the label or question around them. [] when it still reads as a sentence."""
+    options = TAIL.sub("", LEAD_IN.sub("", LABEL.sub("", topic)))
+    if ASKS.match(options):
+        return []
+    parts = [p.strip(" ?!.,") for p in SIDES_SPLIT.split(options)]
+    if len(parts) < 2 or not all(parts) or parts[-1].lower() in ("not", "no"):  # "worth it or not" is a yes/no topic
+        return []
+    return [option for part in parts for option in re.split(r",\s+", part)]  # "prata, thosai or naan"
+
+
 def parse_sides(topic):
     """('kopi', 'teh') for 'kopi vs teh' (also 'or' and '/'), or None when the topic does not name two clear sides."""
-    options = TAIL.sub("", LEAD_IN.sub("", topic))
-    if ASKS.match(options):
+    options = split_options(topic)
+    if len(options) != 2 or any(len(option) > MAX_SIDE_CHARS for option in options):
         return None
-    parts = [p.strip(" ?!.,") for p in SIDES_SPLIT.split(options, maxsplit=1)]
-    if len(parts) != 2 or not all(parts) or any(len(p) > MAX_SIDE_CHARS for p in parts):
-        return None
-    if parts[1].lower() in ("not", "no"):  # "worth it or not" is a yes/no topic
-        return None
-    return parts[0], parts[1]
+    return options[0], options[1]
 
 
 def is_open_question(topic):
-    """True when "yes" and "no" do not answer the topic: "who ...", "which ...", "is it X or Y"."""
-    return bool(OPEN_QUESTION.search(topic) or (ASKS.match(topic) and CHOICE.search(topic)))
+    """True when "yes" and "no" do not answer the topic: "who ...", "which ...", "is it X or Y", three or more options."""
+    plain = LABEL.sub("", topic)
+    return bool(OPEN_QUESTION.search(plain) or (ASKS.match(plain) and CHOICE.search(plain)) or len(split_options(topic)) > 2)
 
 
 @dataclass
@@ -88,10 +97,12 @@ def turn_instruction(topic, side, round_no, first):
 
 
 def build_plan(topic, kaypoh, ahlian, auntie, rng):
-    """The whole debate as data. With two sides, a coin toss decides which of Kaypoh and Ah Lian takes which side."""
+    """The whole debate as data. A coin toss decides which of Kaypoh and Ah Lian takes which side,
+    or, for an open question, who answers first."""
     pair = [kaypoh, ahlian]
     rng.shuffle(pair)
-    a, b = pair  # a takes the first side (or "yes"), b the other
+    a, b = pair  # a takes the first side (or "yes", or speaks first on an open question), b the other
+    speakers = (kaypoh, ahlian)
     sides = parse_sides(topic)
     if sides:
         x, y = sides
@@ -103,11 +114,12 @@ def build_plan(topic, kaypoh, ahlian, auntie, rng):
     elif is_open_question(topic):  # no fixed sides: the second speaker has seen the first one's answer
         keep = "name it, and keep it in both rounds"
         side_text = {
-            kaypoh.id: f"one answer of your own to the question ({keep})",
-            ahlian.id: f"a different answer from {kaypoh.name}'s, never the same one ({keep})",
+            a.id: f"one answer of your own to the question ({keep})",
+            b.id: f"a different answer from {a.name}'s, never the same one ({keep})",
         }
-        opening = DEBATE_OPENING_OPEN.format(a=kaypoh.name, b=ahlian.name)
-        pair_text = f"{kaypoh.name} and {ahlian.name} each argued their own answer"
+        speakers = (a, b)
+        opening = DEBATE_OPENING_OPEN.format(a=a.name, b=b.name)
+        pair_text = f"{a.name} and {b.name} each argued their own answer"
         poll = None
     else:
         side_text = {a.id: f'FOR "{topic}"', b.id: f'AGAINST "{topic}"'}
@@ -116,7 +128,7 @@ def build_plan(topic, kaypoh, ahlian, auntie, rng):
         poll = None
     turns = []
     for round_no in range(1, DEBATE_ROUNDS + 1):
-        for bot in (kaypoh, ahlian):
+        for bot in speakers:
             turns.append((bot, turn_instruction(topic, side_text[bot.id], round_no, first=not turns)))
     verdict = (
         auntie,

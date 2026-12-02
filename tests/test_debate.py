@@ -72,11 +72,14 @@ def test_parse_sides_leaves_out_the_question_around_the_options(topic, sides):
 def test_open_question_asks_each_debater_for_a_different_answer(topic):
     assert parse_sides(topic) is None and is_open_question(topic)
     plan = plan_for(topic)
-    assert plan.opening == "Okay, Kaypoh and Ah Lian each pick a different answer. Two rounds. Start!"
+    first, second = plan.turns[0][0], plan.turns[1][0]
+    assert {first.name, second.name} == {"Kaypoh", "Ah Lian"}
+    assert [bot for bot, _ in plan.turns] == [first, second, first, second]
+    assert plan.opening == f"Okay, {first.name} and {second.name} each pick a different answer. Two rounds. Start!"
     assert plan.poll is None
     for bot, instruction in plan.turns:
         assert "yes" not in instruction and "AGAINST" not in instruction
-        expected = "one answer of your own" if bot is K else "a different answer from Kaypoh's"
+        expected = "one answer of your own" if bot is first else f"a different answer from {first.name}'s"
         assert f"Your side: {expected}" in instruction
     assert "each argued their own answer" in plan.verdict[1]
 
@@ -88,6 +91,33 @@ def test_open_question_asks_each_debater_for_a_different_answer(topic):
 def test_yes_no_topic_keeps_yes_and_no(topic):
     assert not is_open_question(topic)
     assert " says yes, " in plan_for(topic).opening
+
+
+def test_either_debater_may_speak_first_on_an_open_question():
+    assert {plan_for("who will win", seed).turns[0][0].name for seed in range(20)} == {"Kaypoh", "Ah Lian"}
+
+
+@pytest.mark.parametrize("topic, sides", [
+    ("kopi / teh", ("kopi", "teh")),
+    ("Lunch: prata or thosai", ("prata", "thosai")),
+    ("Poll: which is nicer, prata or thosai", ("prata", "thosai")),
+    ("24/7 shops or early closing", ("24/7 shops", "early closing")),
+])
+def test_slash_and_label_rules_for_sides(topic, sides):
+    assert parse_sides(topic) == sides
+
+
+@pytest.mark.parametrize("topic", ["Open 24/7", "Is a 1/2 price sale worth it", "kopi /teh"])
+def test_a_slash_in_a_number_or_with_one_space_does_not_split(topic):
+    assert parse_sides(topic) is None
+
+
+@pytest.mark.parametrize("topic", [
+    "kopi vs teh vs milo", "prata, thosai or naan", "prata, thosai, or naan", "kopi/teh/milo", "Lunch: rice or noodle or bread",
+])
+def test_three_or_more_options_use_the_open_opening(topic):
+    assert parse_sides(topic) is None and is_open_question(topic)
+    assert "each pick a different answer" in plan_for(topic).opening
 
 
 def test_two_sided_plan_gives_each_arguer_one_side_and_repeats_it_every_turn():

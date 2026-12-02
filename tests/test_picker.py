@@ -151,3 +151,14 @@ def test_expire_returns_unused_pickers_and_drops_all():
     assert b.expire(NOW) == []
     assert b.expire(LATER) == [waiting, still_open]
     assert b.pickers == {}
+
+
+def test_expire_drops_held_copies_older_than_the_picker_life():
+    b = PickerBook()
+    b.hold("old", "kaypoh", 11, NOW)
+    b.hold("old", "ahlian", 12, NOW + timedelta(minutes=9))  # the age counts from the first copy
+    b.hold("new", "kaypoh", 13, NOW + timedelta(minutes=1))
+    b.expire(LATER)
+    assert b.held == {"new": {"kaypoh": 13}} and list(b.held_since) == ["new"]
+    assert b.release("new") == {"kaypoh": 13} and b.held == {} and b.held_since == {}
+    assert b.release("unknown") == {}

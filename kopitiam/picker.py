@@ -77,6 +77,16 @@ class PickerBook:
     def __init__(self):
         self.pickers = {}  # (chat id, message id) -> Picker
         self.held = {}  # message key -> {bot id: message id}: copies that wait for the host's copy
+        self.held_since = {}  # message key -> when its first copy was held
+
+    def hold(self, key, bot_id, message_id, now):
+        self.held.setdefault(key, {})[bot_id] = message_id
+        self.held_since.setdefault(key, now)
+
+    def release(self, key):
+        """The held copies of this message, {bot id: message id}, now no longer held."""
+        self.held_since.pop(key, None)
+        return self.held.pop(key, {})
 
     def add(self, picker):
         self.pickers[picker.chat_id, picker.message_id] = picker
@@ -125,7 +135,10 @@ class PickerBook:
         return self.drop(lambda p: p.chat_id == chat_id and p.state != USED)
 
     def expire(self, now):
-        """Drop old pickers. Returns the unused ones (open or waiting for text): their message needs the closed text."""
+        """Drop old pickers and held copies whose host copy never came.
+        Returns the unused pickers (open or waiting for text): their message needs the closed text."""
+        for key in [key for key, since in self.held_since.items() if now - since >= PICKER_LIFE]:
+            self.release(key)
         return [p for p in self.drop(lambda p: p.expired(now)) if p.state != USED]
 
     def drop(self, matches):

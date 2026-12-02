@@ -77,7 +77,7 @@ class PickerMixin:
             hosts.add(self.kaypoh.id)
         if not hosts - {poller.id} - set(self.pickers.held.get(key, {})):
             return False
-        self.pickers.held.setdefault(key, {})[poller.id] = msg["message_id"]
+        self.pickers.hold(key, poller.id, msg["message_id"], now)
         return True
 
     def reply_as_typed(self, chat_id, user, name, quoted, text):
