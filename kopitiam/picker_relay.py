@@ -6,7 +6,7 @@ from .config import HERE
 from .debate import clean_topic, is_topic
 from .picker import (
     BUSY_TEXT, CLOSED_TEXT, OWN_PROMPT, OWN_PROMPT_MENTION, PICKER_PROMPT, USED, Picker, choose_topics,
-    keyboard, parse_topics, picked_text, typing_text,
+    keyboard, parse_topics, picked_text, reply_box, typing_text,
 )
 from .telegram import TelegramError
 
@@ -25,11 +25,11 @@ def load_topics(path=TOPICS_PATH):
 
 
 class PickerMixin:
-    """Relay methods for the picker. The host is Auntie. All are called with the lock held, except handle_callback."""
+    """Relay methods for the picker and for typed replies. The picker's host is Auntie. All are called with the lock held, except handle_callback."""
 
     def send_picker(self, chat_id):
         topics = choose_topics(self.debate_topics, self.last_topic.get(chat_id), self.rng)
-        sent = self.post_as_host(chat_id, PICKER_PROMPT, reply_markup=keyboard(topics))
+        sent = self.post_with_extras(self.auntie, chat_id, PICKER_PROMPT, reply_markup=keyboard(topics))
         if sent:
             self.pickers.add(Picker(chat_id, sent["message_id"], topics, self.now()))
 
@@ -56,25 +56,34 @@ class PickerMixin:
                 self.ask_for_topic(tap.picker, user, name)
 
     def ask_for_topic(self, picker, user, name):
-        """Opens the reply box for the person who tapped: Telegram does that only for a mentioned user."""
+        """Opens the reply box for the person who tapped."""
         self.edit_picker(picker, typing_text(name))
-        mention = {"type": "text_mention", "offset": 0, "length": len(OWN_PROMPT_MENTION), "user": user}
-        sent = self.post_as_host(
-            picker.chat_id, OWN_PROMPT, entities=[mention], reply_markup={"force_reply": True, "selective": True}
-        )
+        sent = self.post_with_extras(self.auntie, picker.chat_id, OWN_PROMPT, **reply_box(user, OWN_PROMPT_MENTION))
         if sent:
             picker.prompt_sent_at = sent["date"]
 
     def hold_for_host(self, key, chat_id, user_id, msg, poller):
-        """Telegram shows only the host's bot that a message replies to the host. While this user's topic is awaited,
-        another bot's copy without reply info may be the topic: keep its message id, wait for the host's copy and
-        return True, so that the topic never goes to normal chat."""
-        if poller is None or poller.id == self.auntie.id or msg.get("reply_to_message"):
+        """Telegram shows only the host's bot that a message replies to the host. While a typed reply of this user
+        is awaited (a topic by Auntie, an /ask question by Kaypoh), a copy without reply info may be that reply:
+        keep its message id, wait for the host's copy and return True, so that the reply never goes to normal chat.
+        With two hosts waiting, the copy is handled once both have delivered theirs."""
+        if poller is None or msg.get("reply_to_message"):
             return False
-        if not self.pickers.awaits_topic(chat_id, user_id, self.now()):
+        now = self.now()
+        hosts = set()
+        if self.pickers.awaits_topic(chat_id, user_id, now):
+            hosts.add(self.auntie.id)
+        if self.ask_boxes.awaits(chat_id, user_id, now):
+            hosts.add(self.kaypoh.id)
+        if not hosts - {poller.id} - set(self.pickers.held.get(key, {})):
             return False
         self.pickers.held.setdefault(key, {})[poller.id] = msg["message_id"]
         return True
+
+    def reply_as_typed(self, chat_id, user, name, quoted, text):
+        """True when this reply answered one of the user's reply boxes: it is then no chat message."""
+        return (self.reply_as_topic(chat_id, user.get("id"), name, quoted, text)
+                or self.reply_as_question(chat_id, user, quoted, text))
 
     def reply_as_topic(self, chat_id, user_id, name, quoted, text):
         """If this reply answers the user's own live picker, it is the topic: start the debate and return True.
@@ -96,19 +105,21 @@ class PickerMixin:
             self.edit_picker(picker, CLOSED_TEXT)
 
     def close_expired_pickers(self):
-        """From the timer: nobody picked or typed a topic in time. The edit also removes any buttons."""
+        """From the timer: nobody picked or typed a topic in time. The edit also removes any buttons.
+        Old /ask boxes are dropped too; their message stays as it is."""
         with self.lock:
+            self.ask_boxes.expire(self.now())
             for picker in self.pickers.expire(self.now()):
                 self.edit_picker(picker, CLOSED_TEXT)
 
     # -- Telegram calls -----------------------------------------------------
 
-    def post_as_host(self, chat_id, text, **params):
+    def post_with_extras(self, bot, chat_id, text, **params):
         """Send a message with extras and keep it in the history. Returns Telegram's message, or None."""
-        log.info("Chat %s | %s: %r", chat_id, self.auntie.name, text)
-        sent = self.call_picker(self.auntie, "sendMessage", chat_id=chat_id, text=text, **params)
+        log.info("Chat %s | %s: %r", chat_id, bot.name, text)
+        sent = self.call_picker(bot, "sendMessage", chat_id=chat_id, text=text, **params)
         if sent:
-            self.history.add(chat_id, self.auntie.name, text, self.now())
+            self.history.add(chat_id, bot.name, text, self.now())
             self.save()
         return sent
 

@@ -43,6 +43,13 @@ def keyboard(topics):
     return {"inline_keyboard": [[{"text": label, "callback_data": data}] for label, data in buttons]}
 
 
+def reply_box(user, mention):
+    """sendMessage extras that open the reply box for one person: Telegram does that only for a mentioned user.
+    `mention` is the start of the message text, which carries the mention."""
+    entity = {"type": "text_mention", "offset": 0, "length": len(mention), "user": user}
+    return {"entities": [entity], "reply_markup": {"force_reply": True, "selective": True}}
+
+
 @dataclass
 class Picker:
     chat_id: int

@@ -8,12 +8,14 @@ import subprocess
 import tempfile
 import threading
 
+from .ask_box import ASK_PROMPT, ASK_PROMPT_MENTION
+from .picker import reply_box
+
 log = logging.getLogger("kopitiam")
 
 
 # -- ask (web search through the local claude CLI) -------------------------
 
-ASK_HINT = "Ask what? Type like this: /ask who won the football last night"
 ASK_NOT_ALLOWED_LINE = "Wah, /ask only {boss} can use leh. Ask {boss} to ask for you lah."  # {boss} = the boss's Telegram first name
 ASK_BUSY_LINE = "Wait ah, still digging the last one. One by one."
 ASK_CAP_LINE = "Today already ask 5 times, my sources all tired. Tomorrow ah."
@@ -30,7 +32,12 @@ def parse_ask(text, bots):
         return None
     if m.group(1) and m.group(1).lower() not in {b.username.lower() for b in bots}:
         return None
-    return " ".join((m.group(2) or "").split())[:500]
+    return clean_question(m.group(2) or "")
+
+
+def clean_question(text):
+    """One line, at most 500 characters."""
+    return " ".join(text.split())[:500]
 
 
 def ask_system_prompt(today):
@@ -95,13 +102,14 @@ def ask_instruction(facts):
 class AskMixin:
     """Relay methods for /ask."""
 
-    def start_ask(self, chat_id, user_id, question):
-        """Called with the lock held. Kaypoh posts one fixed line, or starts the search in its own thread."""
+    def start_ask(self, chat_id, user, question):
+        """Called with the lock held. `user` is Telegram's sender. Kaypoh posts one fixed line, opens the
+        "Ask what?" box (bare /ask), or starts the search in its own thread."""
         kaypoh = self.kaypoh
-        if user_id not in self.ask_allowed:  # checked first, so a bare /ask from anyone else is refused at once
+        if user.get("id") not in self.ask_allowed:  # checked first, so a bare /ask from anyone else is refused at once
             self.say_fixed(kaypoh, chat_id, ASK_NOT_ALLOWED_LINE.format(boss=self.boss_name(chat_id)))
         elif not question:
-            self.say_fixed(kaypoh, chat_id, ASK_HINT)
+            self.open_ask_box(chat_id, user)
         elif self.budget.is_closed(chat_id):
             self.say_fixed(kaypoh, chat_id, kaypoh.closed_line)
         elif self.asking:
@@ -114,6 +122,18 @@ class AskMixin:
             log.info("Chat %s | ask starts", chat_id)
             self.say_fixed(kaypoh, chat_id, self.rng.choice(kaypoh.ask_wait_lines))
             threading.Thread(target=self.run_ask, args=(chat_id, question), daemon=True).start()
+
+    def open_ask_box(self, chat_id, user):
+        sent = self.post_with_extras(self.kaypoh, chat_id, ASK_PROMPT, **reply_box(user, ASK_PROMPT_MENTION))
+        if sent:
+            self.ask_boxes.open(chat_id, user["id"], sent["date"], self.now())
+
+    def reply_as_question(self, chat_id, user, quoted, text):
+        """If this reply answers the user's own open box, it is the question: run /ask with it and return True."""
+        if not self.ask_boxes.take(chat_id, user.get("id"), quoted, self.kaypoh.bot_id, self.now()):
+            return False
+        self.start_ask(chat_id, user, clean_question(text))
+        return True
 
     def run_ask(self, chat_id, question):
         """Search with the CLI (no lock held), then Kaypoh retells the answer."""

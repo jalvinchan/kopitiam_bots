@@ -3,7 +3,7 @@
 import pytest
 from types import SimpleNamespace
 from datetime import datetime, timedelta
-from kopitiam.ask import ASK_HINT, ASK_NOT_ALLOWED_LINE, ASK_CAP_LINE, ASK_BUSY_LINE, ASK_FAILED_LINE, parse_ask, ask_command, ask_env
+from kopitiam.ask import ASK_NOT_ALLOWED_LINE, ASK_CAP_LINE, ASK_BUSY_LINE, ASK_FAILED_LINE, parse_ask, ask_command, ask_env
 from helpers import K, A, L, BOTS, USERNAMES, debate_relay, debate_update
 
 
@@ -97,13 +97,6 @@ def test_ask_other_user_is_refused_without_cli_or_llm(monkeypatch):
     assert relay.ask_counts.get("all") == 0
 
 
-def test_bare_ask_gets_hint(monkeypatch):
-    relay, calls, _, _, threads = ask_relay(monkeypatch)
-    relay.handle_update(debate_update(1, "/ask"), K)
-    relay.handle_update(debate_update(2, "/ask@kaypoh_bot"), K)
-    assert [t for _, t in texts(calls)] == [ASK_HINT, ASK_HINT] and not threads
-
-
 def test_ask_busy_and_daily_cap(monkeypatch):
     relay, calls, _, _, threads = ask_relay(monkeypatch, ask_per_day=2)
     relay.handle_update(debate_update(1, "/ask one"), K)
@@ -170,7 +163,6 @@ def test_ask_wait_lines_and_fixed_lines_are_kaypohs_only():
 
 def test_fixed_lines_use_spec_text():
     from kopitiam.news import NEWS_DOWN_LINE, NEWS_NO_MATCH_LINE
-    assert ASK_HINT == "Ask what? Type like this: /ask who won the football last night"
     assert ASK_BUSY_LINE == "Wait ah, still digging the last one. One by one."
     assert ASK_CAP_LINE == "Today already ask 5 times, my sources all tired. Tomorrow ah."
     assert ASK_FAILED_LINE == "Aiyo, I dig until nothing leh. Try again later ah."

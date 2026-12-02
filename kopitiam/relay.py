@@ -12,6 +12,7 @@ import httpx
 
 from .characters import bot_by_id, reply_label
 from .ask import AskMixin, parse_ask, run_claude
+from .ask_box import AskBoxes
 from .debate import DebateMixin, parse_debate
 from .menu import MenuMixin
 from .news import NewsMixin, parse_news
@@ -57,6 +58,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, 
         self.ask_run_as = s.get("ask_run_as", "")
         self.ask_claude_path = s.get("ask_claude_path", "")  # empty = find claude on PATH
         self.asking = False  # one /ask at a time
+        self.ask_boxes = AskBoxes()
         self.run_claude = run_claude  # replaced in tests
         self.http = httpx.Client(timeout=10, follow_redirects=True, headers={"User-Agent": "kopitiam-relay"})
         self.memory_on = s.get("memory", True)
@@ -185,7 +187,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, 
                 return
             ask = parse_ask(msg["text"], self.bots)
             if ask is not None:
-                self.start_ask(chat_id, sender.get("id"), ask)
+                self.start_ask(chat_id, sender, ask)
                 self.maybe_update_notes(chat_id)
                 return
             news_topic = parse_news(msg["text"], [b.username for b in self.bots]) if self.news_feeds else None
@@ -203,7 +205,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, 
                 return
             if record["command"]:
                 return  # a command is only ever a command: never a chat reply
-            if self.reply_as_topic(chat_id, sender.get("id"), name, quoted, msg["text"]):
+            if self.reply_as_typed(chat_id, sender, name, quoted, msg["text"]):
                 self.maybe_update_notes(chat_id)
                 return
             closed = self.budget.is_closed(chat_id)
@@ -327,7 +329,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, 
         record["reply_to"] = reply_to
         record["line"][0] = reply_label(record["name"], quoted, self.bots)
         self.save()
-        if msg and self.reply_as_topic(chat_id, msg["from"].get("id"), record["name"], quoted, msg["text"]):
+        if msg and self.reply_as_typed(chat_id, msg["from"], record["name"], quoted, msg["text"]):
             return
         bot = next((b for b in self.bots if b.bot_id == reply_to), None)
         if bot is None or bot.name in record["direct"] or record["kind"] not in ("none", "jump"):

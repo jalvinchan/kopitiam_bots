@@ -81,7 +81,7 @@ class FakeTelegram:
 
     def show_markup(self, number, markup):
         if markup.get("force_reply"):
-            self.board.show(f"      (reply box opens: type reply {number}: <topic>)")
+            self.board.show(f"      (reply box opens: type reply {number}: <your text>)")
         buttons = [button for row in markup.get("inline_keyboard", []) for button in row]
         if buttons:
             self.board.picker = (number, self.bot.id, [b["callback_data"] for b in buttons])

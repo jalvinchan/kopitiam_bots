@@ -72,7 +72,7 @@ Type lines on stdin; replies print on stdout (so a script or agent can pipe line
 - `hello Auntie`: speak as the default fake user (Alex). `as Ben: hello`: any other fake name. `Boss` is the only user who may `/ask`.
 - `reply 3: yes lah`: reply to message `[3]` (also `as Ben: reply 3: yes lah`).
 - `tap 2` (also `as Ben: tap 2`): tap button 2 of the last topic picker (send `/debate` first). After "My own topic", `reply N: <topic>` to the "What topic?" message, as the same user who tapped, gives the topic. A debate calls the real LLM; to try only the picker, type `!cap 0` first.
-- `/news`, `/debate kopi vs teh`, `/ask ...`: as in the group. `/menu`: the "/" menu each bot would show. The debate poll shows as question and options; a reaction shows as `(Kaypoh reacts 👀 to [5])`.
+- `/news`, `/debate kopi vs teh`, `/ask ...`: as in the group (`as Boss: /ask`, then `as Boss: reply N: <question>`, tries the box). `/menu`: the "/" menu each bot would show. The debate poll shows as question and options; a reaction shows as `(Kaypoh reacts 👀 to [5])`.
 - `!chance 0.5`, `!seed 1`, `!cap 5` (daily call cap, to see the closed line), `!open` (a character starts a chat now), `!reset`, `!wait`, `!quit`. At end of input it waits for a running debate or `/ask`.
 
 It uses fake users and a fake group id, ignores `allowed_chat_ids` and `ask_allowed_user_ids` from `config.local.toml`, never calls Telegram, and keeps its own state and log in `sim/` (gitignored), never `data/` or `logs/`.
@@ -183,8 +183,9 @@ Emoji inside a message: each character has a `text_emojis` list in `config.toml`
 
 `/ask <question>` (or `/ask@<our bot> <question>`) is answered by the local `claude` CLI (your subscription) using web search and page fetch only, then Kaypoh retells it in his own voice through the normal provider. Normal chat stays on DeepSeek. Only Kaypoh answers, whichever bot's `@handle` is typed.
 
-- Only the user IDs in `ask_allowed_user_ids` may use it. Anyone else gets one fixed line that names the boss by their Telegram first name (never the @username): taken from the boss's own messages, else looked up once with `getChatMember` and cached, else "boss", with no CLI call and no LLM call. A bare `/ask` from anyone else gets the same line; the boss gets the usage hint.
-- `ask_per_day = 5` across all groups, reset at local midnight. One `/ask` at a time. Bare `/ask`, over the cap, a second one while running, and CLI failure or timeout (`ask_timeout_s = 90`) each get one fixed in-character line. A failure is logged as a warning (no question text).
+- Only the user IDs in `ask_allowed_user_ids` may use it. Anyone else gets one fixed line that names the boss by their Telegram first name (never the @username): taken from the boss's own messages, else looked up once with `getChatMember` and cached, else "boss", with no CLI call and no LLM call. A bare `/ask` from anyone else gets the same line.
+- A bare `/ask` (tapped from the "/" menu) from the boss: Kaypoh posts "Ask what? Reply here 👇" and the reply box opens for the boss. Their reply to it runs `/ask` with that text and gets no chat reply; anyone else's reply there is normal chat. The box works once, for 10 minutes; a restart forgets it. As with the topic picker, only Kaypoh's bot sees that the reply answers him, so while his box is open the other bots' copies of the boss's messages wait for his.
+- `ask_per_day = 5` across all groups, reset at local midnight. One `/ask` at a time. Over the cap, a second one while running, and CLI failure or timeout (`ask_timeout_s = 90`) each get one fixed in-character line. A failure is logged as a warning (no question text).
 - The relay posts a "wait ah" line at once and runs the CLI in a background thread, so chat goes on. The retelling counts as one call toward that group's `daily_call_cap`.
 - The CLI runs as an argument list (no shell), in a new empty temp directory, with only `PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR` in its environment (nothing from `.env`):
 
@@ -209,7 +210,7 @@ Set `ask_run_as = "kopitiam-ask"` in `config.toml`. The relay then runs `sudo -n
 
 ## Code layout
 
-`python -m kopitiam` runs the package `kopitiam/`: `config.py` (paths, config files, `.env`), `telegram.py`, `llm.py` (provider calls and the reply prompt), `characters.py` (personas, events), `routing.py` (who replies, chains, openers, call caps), `state.py` (history, `data/state.json`, memory notes), `ask.py`, `news.py`, `debate.py` and `menu.py` (the commands and the "/" menu), `picker.py` (the topic picker's logic) and `picker_relay.py` (its Telegram side), `relay.py` (the polling loop that ties it together), `sim/` (the terminal simulator). Tests are in `tests/`, one file per module. The log goes to `logs/` and the saved state to `data/`. Both folders are made at start-up and are gitignored.
+`python -m kopitiam` runs the package `kopitiam/`: `config.py` (paths, config files, `.env`), `telegram.py`, `llm.py` (provider calls and the reply prompt), `characters.py` (personas, events), `routing.py` (who replies, chains, openers, call caps), `state.py` (history, `data/state.json`, memory notes), `ask.py`, `news.py`, `debate.py` and `menu.py` (the commands and the "/" menu), `picker.py` (the topic picker's logic) and `picker_relay.py` (its Telegram side, and typed replies), `ask_box.py` (the "Ask what?" box), `relay.py` (the polling loop that ties it together), `sim/` (the terminal simulator). Tests are in `tests/`, one file per module. The log goes to `logs/` and the saved state to `data/`. Both folders are made at start-up and are gitignored.
 
 ## Upgrading
 

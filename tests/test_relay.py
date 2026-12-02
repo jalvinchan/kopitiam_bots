@@ -629,6 +629,6 @@ def test_every_command_gets_a_line_after_the_daily_cap(monkeypatch):
         say(relay, i, text)
     assert [(n, p["text"]) for n, _, p in calls] == [
         ("Auntie", "auntie closed"), ("Kaypoh", "kaypoh closed"), ("Kaypoh", "kaypoh closed"),
-        ("Kaypoh", "Ask what? Type like this: /ask who won the football last night"),
+        ("Kaypoh", "Ask what? Reply here 👇"),  # a bare /ask still opens the box
         ("Auntie", "Debate what? Pick one, or tap ✍️ for your own 👇"),  # a bare command still shows the picker
     ]
