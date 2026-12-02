@@ -50,6 +50,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, 
         self.debate_topics = load_topics()
         self.news_feeds = s.get("news_feeds", [])  # [{name, url}]; only the config picks URLs
         self.news_cache = None  # (fetched at, items)
+        self.news_posted = {}  # chat id -> titles already posted there (in memory only)
         self.ask_allowed = set(s.get("ask_allowed_user_ids", []))
         self.boss_names = {}  # ask-allowed user id -> Telegram first name (never the @username)
         self.ask_per_day = s.get("ask_per_day", 5)

@@ -178,7 +178,13 @@ Emoji inside a message: each character has a `text_emojis` list in `config.toml`
 
 ### News
 
-`news_feeds` in `config.toml`: a list of `{ name, url }` RSS feeds (CNA latest news, Straits Times Singapore). A human message `/news` (or `/news@<one of our bots>`) makes Kaypoh gossip about the newest headline: the relay posts `📰 <headline> (<source>)` itself, then Kaypoh adds one gossip line. The relay, not the model, fetches the feeds (httpx, standard XML parser; the model never picks a URL). It merges them and caches them for 30 minutes. `/news <word>` takes the newest title with that word; if none match, Kaypoh posts one fixed line (no LLM call). If every feed fails, he posts one fixed line too and the relay logs a warning. If the gossip call fails, the headline stays. A `/news` counts as one call toward the group's `daily_call_cap`. Remove `news_feeds` to turn it off. Note: the CNA feed is CNA's general "latest" feed, so it also has world and sport news.
+`news_feeds` in `config.toml`: a list of `{ name, url }` RSS feeds (CNA latest news, Straits Times Singapore, Straits Times Life). A human message `/news` (or `/news@<one of our bots>`) makes Kaypoh gossip about one headline. The relay, not the model, fetches the feeds (httpx, standard XML parser; the model never picks a URL), merges them and caches them for 30 minutes.
+
+- The relay takes up to 10 headlines that this chat has not seen, newest first, the feeds taking turns. One LLM call: Kaypoh picks the juiciest by number and writes one gossip line. The relay posts `📰 <headline> (<source>)` from the feed, then the line.
+- If the call fails, or its answer has no usable number, the relay posts a random one of those headlines with no gossip line.
+- `/news <word>` takes only titles with that word; if none match, Kaypoh posts one fixed line (no LLM call). The same when the chat has seen them all. The seen list is kept in memory: a restart forgets it.
+- If every feed fails, he posts one fixed line too and the relay logs a warning.
+- A `/news` counts as one call toward the group's `daily_call_cap`. Remove `news_feeds` to turn it off. Note: the CNA feed is CNA's general "latest" feed, so it also has world and sport news.
 
 ### Ask (web search through the claude CLI)
 
