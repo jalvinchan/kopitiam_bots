@@ -57,7 +57,8 @@ At start-up each bot registers its commands with Telegram (`setMyCommands`), so 
 
 - The lists are on Kaypoh's bot only; Auntie's and Ah Lian's bots register an empty list, so the group sees one block. Commands still work when typed with any bot's `@handle`. Switched-off features are left out.
 - Everyone's list has `/news` and `/debate`. `/ask (boss only)` shows only to the users in `ask_allowed_user_ids`: in each allowed group, each of them gets their own list (scope "chat member") with all the commands. A user taken off the list keeps that menu until you delete it, but `/ask` refuses them.
-- A failed call logs a warning; the relay keeps running.
+- A failed menu call logs a warning; the relay keeps running.
+- A network error at start-up is tried again: the log-in of each bot for about a minute (then the relay gives up), each menu call twice.
 
 ## Test in the terminal
 
@@ -210,7 +211,7 @@ Set `ask_run_as = "kopitiam-ask"` in `config.toml`. The relay then runs `sudo -n
 
 ## Code layout
 
-`python -m kopitiam` runs the package `kopitiam/`: `config.py` (paths, config files, `.env`), `telegram.py`, `llm.py` (provider calls and the reply prompt), `characters.py` (personas, events), `routing.py` (who replies, chains, openers, call caps), `state.py` (history, `data/state.json`, memory notes), `ask.py`, `news.py`, `debate.py` and `menu.py` (the commands and the "/" menu), `picker.py` (the topic picker's logic) and `picker_relay.py` (its Telegram side, and typed replies), `ask_box.py` (the "Ask what?" box), `polling.py` (the getUpdates loop), `relay.py` (what each update does; ties it together), `sim/` (the terminal simulator). Tests are in `tests/`, one file per module. The log goes to `logs/` and the saved state to `data/`. Both folders are made at start-up and are gitignored.
+`python -m kopitiam` runs the package `kopitiam/`: `config.py` (paths, config files, `.env`), `telegram.py`, `llm.py` (provider calls and the reply prompt), `characters.py` (personas, events), `routing.py` (who replies, chains, openers, call caps), `state.py` (history, `data/state.json`, memory notes), `ask.py`, `news.py`, `debate.py` and `menu.py` (the commands and the "/" menu), `picker.py` (the topic picker's logic) and `picker_relay.py` (its Telegram side, and typed replies), `ask_box.py` (the "Ask what?" box), `startup.py` (log-in and menus, with retries), `polling.py` (the getUpdates loop), `relay.py` (what each update does; ties it together), `sim/` (the terminal simulator). Tests are in `tests/`, one file per module. The log goes to `logs/` and the saved state to `data/`. Both folders are made at start-up and are gitignored.
 
 ## Upgrading
 

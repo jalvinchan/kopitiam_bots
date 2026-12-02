@@ -2,6 +2,8 @@
 
 import logging
 
+from .llm import NetworkError
+from .startup import retry_menu
 from .telegram import TelegramError
 
 log = logging.getLogger("kopitiam")
@@ -51,7 +53,7 @@ class MenuMixin:
 
     def call_menu(self, bot, method, scope, **params):
         try:
-            self.api[bot.id].call(method, scope=scope, **params)
+            retry_menu(lambda: self.api[bot.id].call(method, scope=scope, **params))
         except Exception as e:
-            detail = e if isinstance(e, TelegramError) else ""  # httpx text can hold the token
+            detail = e if isinstance(e, (TelegramError, NetworkError)) else ""  # httpx text can hold the token
             log.warning("%s failed for %s (%s): %s %s", method, bot.name, scope["type"], type(e).__name__, detail)

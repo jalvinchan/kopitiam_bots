@@ -32,10 +32,11 @@ def is_network_error(error):
     return isinstance(error, anthropic.APIConnectionError)  # also covers APITimeoutError
 
 
-def with_retries(call, sleep=None, clock=None, waits=RETRY_WAITS_S, window=RETRY_WINDOW_S):
+def with_retries(call, sleep=None, clock=None, waits=RETRY_WAITS_S, window=RETRY_WINDOW_S, what="LLM"):
     """Return call(). After a network error, wait and try again, once per entry in `waits`, while less than
     `window` seconds have passed since the first try. `clock` is wall-clock time, so a laptop that slept
-    during the call counts as late. Raises NetworkError when every try failed; other errors pass through."""
+    during the call counts as late. Raises NetworkError when every try failed; other errors pass through.
+    `what` names the service in the log line."""
     sleep, clock = sleep or time.sleep, clock or time.time
     start = clock()
     for wait in (*waits, None):
@@ -46,7 +47,7 @@ def with_retries(call, sleep=None, clock=None, waits=RETRY_WAITS_S, window=RETRY
                 raise
             if wait is None or clock() - start + wait >= window:
                 raise NetworkError(type(e).__name__) from e
-            log.info("LLM network error (%s): trying again in %ss", type(e).__name__, wait)
+            log.info("%s network error (%s): trying again in %ss", what, type(e).__name__, wait)
             sleep(wait)
 
 

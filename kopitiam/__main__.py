@@ -9,9 +9,9 @@ import time
 
 from .characters import load_bots
 from .config import DATA_DIR, HERE, LOG_DIR, LOG_PATH, load_config, load_env
-from .llm import pick_provider
+from .llm import NetworkError, pick_provider
 from .relay import Relay
-from .telegram import Telegram
+from .startup import connect
 
 log = logging.getLogger("kopitiam")
 
@@ -34,12 +34,11 @@ def main():
 
     bots = load_bots(config, default_model)
     relay = Relay(config, bots, provider, api_key)
-    for bot in bots:
-        relay.api[bot.id] = Telegram(bot.token)
-        me = relay.api[bot.id].call("getMe")
-        bot.username, bot.bot_id = me["username"], me["id"]
-        log.info("%s is @%s", bot.name, bot.username)
-    relay.register_commands()
+    try:
+        connect(relay, bots)
+    except NetworkError as e:
+        log.error("Cannot reach Telegram (%s): giving up", e)
+        sys.exit(1)
     if not relay.allowed:
         log.info("allowed_chat_ids is empty: add the bots to a group, send a message, read the chat id here.")
 
