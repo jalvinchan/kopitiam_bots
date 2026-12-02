@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from helpers import A, K, debate_relay, debate_update
+from helpers import A, K, L, debate_relay, debate_update
 from kopitiam.picker import BUSY_TEXT, CLOSED_TEXT, OWN_PROMPT, PICKER_PROMPT
 
 
@@ -247,3 +247,44 @@ def test_picker_without_suggested_topics_has_only_the_own_topic_button(group):
     group.relay.handle_update(debate_update(1, "/debate"), K)
     [params] = of(group, "sendMessage")
     assert [[b["callback_data"] for b in row] for row in params["reply_markup"]["inline_keyboard"]] == [["debate:own"]]
+
+
+@pytest.mark.parametrize("order", ["host last", "host in the middle", "host first"])
+def test_a_topic_reply_is_never_chat_when_only_the_host_copy_has_the_reply_info(group, order):
+    chatted = []
+    group.relay.reply = lambda bot, *a, **k: chatted.append(bot.name)
+    group.relay.chance = 1.0  # any routed message gets a jump-in
+    picker = own_topic(group)
+    bare = debate_update(2, "is Kaypoh nosy")  # the other bots' copy; it even names a character
+    full = reply(2, "is Kaypoh nosy", picker.prompt_sent_at, OWN_PROMPT)
+    copies = [(bare, K), (bare, L), (full, A)]
+    if order != "host last":
+        copies.insert(0 if order == "host first" else 1, copies.pop())
+    for update, bot in copies:
+        group.relay.handle_update(update, bot)
+    assert chatted == [] and len(group.started) == 1
+    assert group.relay.pickers.held == {}
+    assert [line[1] for line in group.relay.history.chats[-1]].count("is Kaypoh nosy") == 1
+
+
+def test_other_chat_of_the_awaited_user_is_routed_once_by_the_host_copy(group):
+    chatted = []
+    group.relay.reply = lambda bot, *a, **k: chatted.append(bot.name)
+    own_topic(group)
+    group.relay.handle_update(debate_update(2, "Kaypoh you there"), K)
+    group.relay.handle_update(debate_update(2, "Kaypoh you there"), L)
+    assert chatted == []  # waits: it may be the topic
+    group.relay.handle_update(debate_update(2, "Kaypoh you there"), A)
+    assert chatted[0] == "Kaypoh" and chatted.count("Kaypoh") == 1 and group.started == []
+    record = group.relay.seen[group.relay.seen_order[-1]]
+    assert set(record["ids"]) == {K.id, L.id, A.id}  # each bot can still react through its own copy
+
+
+def test_another_users_message_does_not_wait_for_the_host_copy(group):
+    chatted = []
+    group.relay.reply = lambda bot, *a, **k: chatted.append(bot.name)
+    own_topic(group)
+    update = debate_update(2, "Kaypoh you there")
+    update["message"]["from"]["id"] = 9
+    group.relay.handle_update(update, K)
+    assert chatted[0] == "Kaypoh"

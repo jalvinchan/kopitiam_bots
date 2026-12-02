@@ -157,9 +157,12 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, 
             if key in self.seen:  # every bot receives the same message, maybe with less reply info
                 self.handle_late_copy(self.seen[key], quoted, reply_to, chat_id, msg, poller)
                 return
+            if self.hold_for_host(key, chat_id, sender.get("id"), msg, poller):
+                return
             if len(self.seen_order) == self.seen_order.maxlen:
                 self.seen.pop(self.seen_order[0], None)
-            record = {"line": None, "reply_to": reply_to, "kind": "none", "direct": set(), "ids": {}, "reactions": [],
+            record = {"line": None, "reply_to": reply_to, "kind": "none", "direct": set(), "reactions": [],
+                      "ids": self.pickers.held.pop(key, {}),
                       "command": is_command(msg["text"])}
             if poller:
                 record["ids"][poller.id] = msg["message_id"]

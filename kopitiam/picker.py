@@ -69,6 +69,7 @@ class PickerBook:
 
     def __init__(self):
         self.pickers = {}  # (chat id, message id) -> Picker
+        self.held = {}  # message key -> {bot id: message id}: copies that wait for the host's copy
 
     def add(self, picker):
         self.pickers[picker.chat_id, picker.message_id] = picker
@@ -90,6 +91,13 @@ class PickerBook:
             return Tap("own", picker)
         picker.state = USED
         return Tap("topic", picker, choices[data])
+
+    def awaits_topic(self, chat_id, user_id, now):
+        """True while a live picker waits for this user's typed topic."""
+        return any(
+            p.chat_id == chat_id and p.typist_id == user_id and p.state == TYPING and not p.expired(now)
+            for p in self.pickers.values()
+        )
 
     def find_reply(self, chat_id, user_id, quoted, host_id, now):
         """The live picker that this user's reply to `quoted` answers, or None. `quoted` is Telegram's reply_to_message:

@@ -65,6 +65,17 @@ class PickerMixin:
         if sent:
             picker.prompt_sent_at = sent["date"]
 
+    def hold_for_host(self, key, chat_id, user_id, msg, poller):
+        """Telegram shows only the host's bot that a message replies to the host. While this user's topic is awaited,
+        another bot's copy without reply info may be the topic: keep its message id, wait for the host's copy and
+        return True, so that the topic never goes to normal chat."""
+        if poller is None or poller.id == self.auntie.id or msg.get("reply_to_message"):
+            return False
+        if not self.pickers.awaits_topic(chat_id, user_id, self.now()):
+            return False
+        self.pickers.held.setdefault(key, {})[poller.id] = msg["message_id"]
+        return True
+
     def reply_as_topic(self, chat_id, user_id, name, quoted, text):
         """If this reply answers the user's own live picker, it is the topic: start the debate and return True.
         A reply that is no topic is normal chat, and the picker keeps waiting."""
