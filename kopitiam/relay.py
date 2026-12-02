@@ -1,4 +1,4 @@
-"""The Relay: polls Telegram for each character, decides who replies, and sends the replies."""
+"""The Relay: takes each update, decides who replies, and sends the replies."""
 
 import logging
 import random
@@ -20,19 +20,19 @@ from .config import STATE_PATH
 from .llm import LlmMixin, NetworkError
 from .picker import PickerBook
 from .picker_relay import PickerMixin, load_topics
+from .polling import PollMixin
 from .routing import (
     Budget, ClosedNotices, DailyCounter, message_key, opener_instruction, parse_active_hours,
     decide_responders, is_command, pick_reaction, reply_reason, run_chain, should_open,
 )
 from .state import History, MemoryMixin, load_state, save_state
-from .telegram import TelegramError
 
 log = logging.getLogger("kopitiam")
 
 SLEEP_EMOJI = "😴"  # reaction in place of a closed line when one was said recently
 
 
-class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, MemoryMixin):
+class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, MemoryMixin, PollMixin):
     def __init__(self, config, bots, provider, api_key, state_path=STATE_PATH):
         s = config["settings"]
         self.allowed = set(s["allowed_chat_ids"])
@@ -116,22 +116,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, 
             return self.now()
         return datetime.fromtimestamp(msg["date"], ZoneInfo(self.timezone))
 
-    # -- polling -----------------------------------------------------------
-
-    def poll(self, bot):
-        api = self.api[bot.id]
-        offset = None
-        while True:
-            try:
-                params = {"timeout": 30, "allowed_updates": ["message", "callback_query"]}
-                if offset is not None:
-                    params["offset"] = offset
-                for update in api.call("getUpdates", **params):
-                    offset = update["update_id"] + 1
-                    self.handle_update(update, bot)
-            except Exception as e:  # keep polling whatever happens; never print URLs
-                log.warning("%s poll error: %s %s", bot.name, type(e).__name__, e if isinstance(e, TelegramError) else "")
-                time.sleep(5)
+    # -- updates -----------------------------------------------------------
 
     def handle_update(self, update, poller=None):
         """Handle one update. `poller` is the bot whose getUpdates call returned it."""

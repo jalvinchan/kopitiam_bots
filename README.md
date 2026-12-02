@@ -136,7 +136,7 @@ DeepSeek also discounts cached input, so real cost is usually lower.
 
 ## Log
 
-The relay writes `logs/kopitiam.log` in the project folder (and to the console). It rotates at about 1 MB and keeps 3 files. It records each chat line (chat id, speaker, text) and why each character replied. It holds your friends' messages, so keep it private. It is gitignored. Tokens and API keys are never logged.
+The relay writes `logs/kopitiam.log` in the project folder (and to the console). It rotates at about 1 MB and keeps 3 files. It records each chat line (chat id, speaker, text) and why each character replied. When a bot's polling fails (network down), it logs one warning, and one line with the outage length when polling works again. It holds your friends' messages, so keep it private. It is gitignored. Tokens and API keys are never logged.
 
 ## State
 
@@ -210,7 +210,7 @@ Set `ask_run_as = "kopitiam-ask"` in `config.toml`. The relay then runs `sudo -n
 
 ## Code layout
 
-`python -m kopitiam` runs the package `kopitiam/`: `config.py` (paths, config files, `.env`), `telegram.py`, `llm.py` (provider calls and the reply prompt), `characters.py` (personas, events), `routing.py` (who replies, chains, openers, call caps), `state.py` (history, `data/state.json`, memory notes), `ask.py`, `news.py`, `debate.py` and `menu.py` (the commands and the "/" menu), `picker.py` (the topic picker's logic) and `picker_relay.py` (its Telegram side, and typed replies), `ask_box.py` (the "Ask what?" box), `relay.py` (the polling loop that ties it together), `sim/` (the terminal simulator). Tests are in `tests/`, one file per module. The log goes to `logs/` and the saved state to `data/`. Both folders are made at start-up and are gitignored.
+`python -m kopitiam` runs the package `kopitiam/`: `config.py` (paths, config files, `.env`), `telegram.py`, `llm.py` (provider calls and the reply prompt), `characters.py` (personas, events), `routing.py` (who replies, chains, openers, call caps), `state.py` (history, `data/state.json`, memory notes), `ask.py`, `news.py`, `debate.py` and `menu.py` (the commands and the "/" menu), `picker.py` (the topic picker's logic) and `picker_relay.py` (its Telegram side, and typed replies), `ask_box.py` (the "Ask what?" box), `polling.py` (the getUpdates loop), `relay.py` (what each update does; ties it together), `sim/` (the terminal simulator). Tests are in `tests/`, one file per module. The log goes to `logs/` and the saved state to `data/`. Both folders are made at start-up and are gitignored.
 
 ## Upgrading
 
