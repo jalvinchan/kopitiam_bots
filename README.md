@@ -55,8 +55,8 @@ Edit `config.toml` and the files in `personas/`. A character needs a `[[characte
 
 At start-up each bot registers its commands with Telegram (`setMyCommands`), so they show in the "/" menu. The list lives in `MENU_COMMANDS` in `kopitiam/menu.py`; add a new command there too (a test checks this).
 
-- One list, on Kaypoh's bot only: `/news`, `/debate` and `/ask (boss only)`. Auntie's and Ah Lian's bots register an empty list, so the group sees one block. Commands still work when typed with any bot's `@handle`. Switched-off features are left out.
-- At start-up the relay also deletes the old per-owner menus (scope "chat member") that earlier versions set.
+- The lists are on Kaypoh's bot only; Auntie's and Ah Lian's bots register an empty list, so the group sees one block. Commands still work when typed with any bot's `@handle`. Switched-off features are left out.
+- Everyone's list has `/news` and `/debate`. `/ask (boss only)` shows only to the users in `ask_allowed_user_ids`: in each allowed group, each of them gets their own list (scope "chat member") with all the commands. A user taken off the list keeps that menu until you delete it, but `/ask` refuses them.
 - A failed call logs a warning; the relay keeps running.
 
 ## Test in the terminal

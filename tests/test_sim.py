@@ -131,7 +131,8 @@ def test_sim_menu_shows_the_list_on_kaypohs_bot_only(monkeypatch):
     sim.relay, sim.board = relay, Board(out)
     sim.menu()
     text = out.getvalue()
-    assert text.count("/news - ") == 1 and "Kaypoh menu for everyone: /news, /debate, /ask" in text
+    assert text.count("/news - ") == 1 and "Kaypoh menu for everyone: /news, /debate\n" in text
+    assert "/ask" not in text  # this relay has no boss
     assert "Auntie menu" not in text and "Ah Lian menu" not in text and "(none)" not in text
 
 
