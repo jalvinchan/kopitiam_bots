@@ -41,6 +41,17 @@ def test_choose_three_topics_never_the_last_one():
     assert len(set(choose_topics(["a", "b", "c", "d"], None, random.Random(1)))) == 3
 
 
+def test_a_short_topic_list_gives_what_it_has():
+    assert sorted(choose_topics(["a", "b"], None, random.Random(1))) == ["a", "b"]
+    assert choose_topics(["a"], "a", random.Random(1)) == []
+    assert choose_topics([], None, random.Random(1)) == []
+
+
+def test_missing_topic_file_warns_and_suggests_nothing(tmp_path, caplog):
+    assert load_topics(tmp_path / "debate.txt") == []
+    assert "suggests no topics" in caplog.text
+
+
 def test_keyboard_has_one_button_per_row_and_own_topic_last():
     rows = keyboard(["a", "b", "c"])["inline_keyboard"]
     assert [[btn["text"] for btn in row] for row in rows] == [["a"], ["b"], ["c"], ["✍️ My own topic"]]

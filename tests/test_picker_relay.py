@@ -163,3 +163,10 @@ def test_an_old_open_picker_is_edited_to_the_closed_text(group):
     group.calls.clear()
     tap(group, picker)  # a tap that was already on its way
     assert [(m, p.get("text")) for _, m, p in group.calls] == [("answerCallbackQuery", CLOSED_TEXT)]
+
+
+def test_picker_without_suggested_topics_has_only_the_own_topic_button(group):
+    group.relay.debate_topics = []
+    group.relay.handle_update(debate_update(1, "/debate"), K)
+    [params] = of(group, "sendMessage")
+    assert [[b["callback_data"] for b in row] for row in params["reply_markup"]["inline_keyboard"]] == [["debate:own"]]

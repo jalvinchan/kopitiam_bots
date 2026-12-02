@@ -16,7 +16,12 @@ TOPICS_PATH = HERE / "topics" / "debate.txt"
 
 
 def load_topics(path=TOPICS_PATH):
-    return parse_topics(path.read_text(encoding="utf-8"))
+    """The suggested topics, or none (the picker then has only "My own topic") if the file is missing."""
+    try:
+        return parse_topics(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        log.warning("No %s: the debate picker suggests no topics", path.name)
+        return []
 
 
 class PickerMixin:

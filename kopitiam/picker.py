@@ -32,9 +32,9 @@ def parse_topics(text):
 
 
 def choose_topics(topics, last, rng):
-    """SUGGESTIONS random topics, never `last` (the chat's last debate topic, or None)."""
+    """Up to SUGGESTIONS random topics, never `last` (the chat's last debate topic, or None)."""
     pool = [t for t in topics if t.casefold() != (last or "").casefold()]
-    return rng.sample(pool, SUGGESTIONS)
+    return rng.sample(pool, min(SUGGESTIONS, len(pool)))
 
 
 def keyboard(topics):
