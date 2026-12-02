@@ -11,13 +11,17 @@ from datetime import time as dtime, timedelta
 from pathlib import Path
 
 from ..config import HERE
-from .parse import ASK_USER, DEFAULT_USER, FAKE_USERS, SIM_CHAT_ID, Roster, build_update, format_menu, parse_line, sim_paths
+from .parse import (
+    ASK_USER, DEFAULT_USER, FAKE_USERS, SIM_CHAT_ID, Roster, build_tap, build_update, format_menu, parse_line,
+    sim_paths,
+)
 from .world import Board, build_relay
 
 HELP = f"""Type a line to speak as {DEFAULT_USER}. More:
   as Ben: hello          speak as another fake user (any name; {', '.join(FAKE_USERS)} are preset)
   reply 3: yes lah       reply to message [3] (combine: as Ben: reply 3: yes lah)
   /news  /debate <topic>  /ask <question> (only {ASK_USER} may /ask: as {ASK_USER}: /ask ...)
+  tap 2                  tap button 2 of the last topic picker (also as Ben: tap 2)
   /menu                  the "/" command menu each bot shows
   !chance 0.5            jump-in chance now     !seed 1   repeatable random choices
   !cap 5                 daily call cap (try the closed line)
@@ -57,6 +61,7 @@ class Sim:
         self.relay.rng = old.rng
         self.relay.budget.daily_cap = old.budget.daily_cap
         self.board.messages.clear()
+        self.board.picker = None
         self.board.last = 0
         self.say("(state cleared)")
 
@@ -78,6 +83,17 @@ class Sim:
         update = build_update(n, user_id, name, cmd.text, quoted)
         for bot in self.relay.bots:  # the real relay gets one copy per bot; it must handle the message once
             self.relay.handle_update(update, bot)
+
+    def tap(self, cmd):
+        name, user_id = self.roster.get(cmd.user)
+        if self.board.picker is None or not 1 <= cmd.button <= len(self.board.picker[2]):
+            self.say(f"(no button {cmd.button} to tap)")
+            return
+        message_id, bot_id, data = self.board.picker
+        self.board.taps += 1
+        self.say(f"({name} taps {cmd.button} on [{message_id}])")
+        bot = next(b for b in self.relay.bots if b.id == bot_id)  # only the sender gets the tap
+        self.relay.handle_update(build_tap(self.board.taps, user_id, name, message_id, data[cmd.button - 1]), bot)
 
     def menu(self):
         scopes = []
@@ -130,6 +146,8 @@ class Sim:
                 break
             if cmd.kind == "chat":
                 self.chat(cmd)
+            elif cmd.kind == "tap":
+                self.tap(cmd)
             elif cmd.kind == "control":
                 self.control(cmd)
             elif cmd.kind == "error":

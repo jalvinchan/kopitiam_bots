@@ -45,15 +45,17 @@ class Roster:
 
 @dataclass
 class Command:
-    kind: str  # "chat", "control", "error", "empty"
-    user: str = ""  # chat: speaker name as typed
+    kind: str  # "chat", "tap", "control", "error", "empty"
+    user: str = ""  # chat, tap: speaker name as typed
     text: str = ""  # chat: message text; error: reason
     reply_to: int = 0  # chat: message number replied to, 0 = none
     control: str = ""  # control: name
     arg: str = ""  # control: rest of the line
+    button: int = 0  # tap: button number on the last picker
 
 
 _AS = re.compile(r"as\s+([^\s:][^:]{0,29}?)\s*:\s*(.*)$", re.IGNORECASE | re.DOTALL)
+_TAP = re.compile(r"tap\s+(\d+)$", re.IGNORECASE)
 _REPLY = re.compile(r"reply\s+(\d+)\s*:\s*(.*)$", re.IGNORECASE | re.DOTALL)
 
 
@@ -61,7 +63,7 @@ def parse_line(line):
     """One input line -> Command.
 
     `!name [arg]` is a sim control; `help` and `/menu` show the menu. Otherwise a chat line:
-    [as NAME:] [reply N:] text. A plain line is the default fake user."""
+    [as NAME:] [reply N:] text, or [as NAME:] tap N. A plain line is the default fake user."""
     line = line.strip()
     if not line:
         return Command("empty")
@@ -77,6 +79,9 @@ def parse_line(line):
     m = _AS.match(text)
     if m:
         user, text = m.group(1).strip(), m.group(2)
+    m = _TAP.match(text.strip())
+    if m:
+        return Command("tap", user=user, button=int(m.group(1)))
     reply_to = 0
     m = _REPLY.match(text.strip())
     if m:
@@ -98,6 +103,15 @@ def build_update(number, user_id, user_name, text, quoted=None, chat_id=SIM_CHAT
     if quoted:
         msg["reply_to_message"] = quoted
     return {"update_id": number, "message": msg}
+
+
+def build_tap(number, user_id, user_name, message_id, data, chat_id=SIM_CHAT_ID):
+    """The callback_query update for a tap on a button of message `message_id`."""
+    return {"update_id": number, "callback_query": {
+        "id": str(number), "data": data,
+        "from": {"id": user_id, "is_bot": False, "first_name": user_name},
+        "message": {"message_id": message_id, "chat": {"id": chat_id, "type": "group", "title": "Sim"}},
+    }}
 
 
 def format_menu(scopes):

@@ -630,5 +630,5 @@ def test_every_command_gets_a_line_after_the_daily_cap(monkeypatch):
     assert [(n, p["text"]) for n, _, p in calls] == [
         ("Auntie", "auntie closed"), ("Kaypoh", "kaypoh closed"), ("Kaypoh", "kaypoh closed"),
         ("Kaypoh", "Ask what? Type like this: /ask who won the football last night"),
-        ("Auntie", "Debate what? Type like this: /debate kopi vs teh"),  # a bare command shows its hint first
+        ("Auntie", "Debate what? Pick one, or tap ✍️ for your own 👇"),  # a bare command still shows the picker
     ]

@@ -1,0 +1,112 @@
+"""The /debate topic picker: its texts, topic choice and state machine. No I/O."""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+PICKER_PROMPT = "Debate what? Pick one, or tap ✍️ for your own 👇"
+OWN_LABEL = "✍️ My own topic"
+OWN_PROMPT = "What topic? Reply here 👇"
+OWN_PROMPT_MENTION = "What topic?"  # the part of OWN_PROMPT that carries the text mention
+CLOSED_TEXT = "This one closed, send /debate again"
+BUSY_TEXT = "A debate is already on"
+
+PICKER_LIFE = timedelta(minutes=10)
+SUGGESTIONS = 3
+DATA_PREFIX = "debate:"
+OWN_DATA = DATA_PREFIX + "own"
+
+OPEN, TYPING, USED = "open", "typing", "used"
+
+
+def typing_text(name):
+    return f"{name} is giving a topic…"
+
+
+def picked_text(topic, name):
+    return f"Topic: {topic} (picked by {name})"
+
+
+def parse_topics(text):
+    """One topic per line; blank lines are skipped."""
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def choose_topics(topics, last, rng):
+    """SUGGESTIONS random topics, never `last` (the chat's last debate topic, or None)."""
+    pool = [t for t in topics if t.casefold() != (last or "").casefold()]
+    return rng.sample(pool, SUGGESTIONS)
+
+
+def keyboard(topics):
+    """The inline keyboard, one button per row."""
+    buttons = [(topic, f"{DATA_PREFIX}{i}") for i, topic in enumerate(topics)] + [(OWN_LABEL, OWN_DATA)]
+    return {"inline_keyboard": [[{"text": label, "callback_data": data}] for label, data in buttons]}
+
+
+@dataclass
+class Picker:
+    chat_id: int
+    message_id: int  # as the host bot sees it (other bots may see another id)
+    sent_at: int  # Telegram date of the picker message: the same for every bot
+    topics: list
+    since: datetime  # the 10 minutes count from here: sent, or the tap on "My own topic"
+    state: str = OPEN
+    typist: str = ""  # who tapped "My own topic"
+    prompt_sent_at: int = 0  # Telegram date of the "What topic?" message
+
+    def expired(self, now):
+        return now - self.since >= PICKER_LIFE
+
+
+@dataclass
+class Tap:
+    kind: str  # "topic", "own", "busy", "closed" or "ignore"
+    picker: Picker = None
+    topic: str = ""
+
+
+class PickerBook:
+    """The pickers of all chats, in memory only."""
+
+    def __init__(self):
+        self.pickers = {}  # (chat id, message id) -> Picker
+
+    def add(self, picker):
+        self.pickers[picker.chat_id, picker.message_id] = picker
+
+    def tap(self, chat_id, message_id, data, name, debating, now):
+        """What a button tap means; moves the picker to its next state."""
+        picker = self.pickers.get((chat_id, message_id))
+        if picker is None or picker.expired(now):
+            return Tap("closed")
+        if picker.state != OPEN:
+            return Tap("ignore")
+        choices = {f"{DATA_PREFIX}{i}": topic for i, topic in enumerate(picker.topics)}
+        if data != OWN_DATA and data not in choices:
+            return Tap("ignore")
+        if debating:
+            return Tap("busy")
+        if data == OWN_DATA:
+            picker.state, picker.typist, picker.since = TYPING, name, now
+            return Tap("own", picker)
+        picker.state = USED
+        return Tap("topic", picker, choices[data])
+
+    def find_reply(self, chat_id, quoted, host_id, now):
+        """The live picker that a reply to `quoted` answers, or None. `quoted` is Telegram's reply_to_message:
+        a message of the host bot, found by its date and text, because its id can differ between bots."""
+        if (quoted.get("from") or {}).get("id") != host_id:
+            return None
+        seen = (quoted.get("date"), quoted.get("text"))
+        for p in self.pickers.values():
+            if p.chat_id != chat_id or p.state == USED or p.expired(now):
+                continue
+            if seen in ((p.sent_at, PICKER_PROMPT), (p.sent_at, typing_text(p.typist)), (p.prompt_sent_at, OWN_PROMPT)):
+                return p
+        return None
+
+    def expire(self, now):
+        """Drop old pickers. Returns those still waiting for a typed topic: their message needs the closed text."""
+        old = [key for key, p in self.pickers.items() if p.expired(now)]
+        dropped = [self.pickers.pop(key) for key in old]
+        return [p for p in dropped if p.state == TYPING]

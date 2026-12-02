@@ -20,6 +20,8 @@ class Board:
         self.lock = threading.Lock()
         self.messages = {}  # number -> {"id", "name", "text"} of the author
         self.last = 0
+        self.picker = None  # (message number, sending bot's id, button data) of the last message with buttons
+        self.taps = 0
 
     def add(self, author_id, name, text):
         with self.lock:
@@ -37,7 +39,7 @@ class Board:
         m = self.messages.get(number)
         if m is None:
             return None
-        return {"from": {"id": m["id"], "first_name": m["name"]}, "text": m["text"]}
+        return {"message_id": number, "date": number, "from": {"id": m["id"], "first_name": m["name"]}, "text": m["text"]}
 
 
 class FakeTelegram:
@@ -51,6 +53,15 @@ class FakeTelegram:
         if method == "sendMessage":
             n = self.board.add(self.bot.bot_id, self.bot.name, params["text"])
             self.board.show(f"[{n}] {self.bot.name}: {params['text']}")
+            self.show_markup(n, params.get("reply_markup") or {})
+            return {"message_id": n, "date": n}
+        elif method == "editMessageText":
+            n = params["message_id"]
+            self.board.messages[n]["text"] = params["text"]
+            self.board.show(f"[{n}] {self.bot.name} (edited, no buttons): {params['text']}")
+        elif method == "answerCallbackQuery":
+            if params.get("text"):
+                self.board.show(f"      (pop-up: {params['text']})")
         elif method == "sendPoll":
             options = [o["text"] for o in params["options"]]
             n = self.board.add(self.bot.bot_id, self.bot.name, f"(poll) {params['question']}")
@@ -67,6 +78,15 @@ class FakeTelegram:
         elif method == "setMyCommands":
             self.menus.append((params["scope"]["type"], params["commands"]))
         return True
+
+    def show_markup(self, number, markup):
+        if markup.get("force_reply"):
+            self.board.show(f"      (reply box opens: type reply {number}: <topic>)")
+        buttons = [button for row in markup.get("inline_keyboard", []) for button in row]
+        if buttons:
+            self.board.picker = (number, self.bot.id, [b["callback_data"] for b in buttons])
+            for i, button in enumerate(buttons, 1):
+                self.board.show(f"      (tap {i}) {button['text']}")
 
 
 # The only settings taken from config.local.toml: LLM choice. Everything else (chat ids, user ids,

@@ -12,11 +12,13 @@ import httpx
 
 from .characters import bot_by_id, reply_label
 from .ask import AskMixin, parse_ask, run_claude
-from .debate import DEBATE_HINT, DebateMixin, parse_debate
+from .debate import DebateMixin, parse_debate
 from .menu import MenuMixin
 from .news import NewsMixin, parse_news
 from .config import STATE_PATH
 from .llm import LlmMixin, NetworkError
+from .picker import PickerBook
+from .picker_relay import PickerMixin, load_topics
 from .routing import (
     Budget, ClosedNotices, DailyCounter, message_key, opener_instruction, parse_active_hours,
     decide_responders, is_command, pick_reaction, reply_reason, run_chain, should_open,
@@ -29,7 +31,7 @@ log = logging.getLogger("kopitiam")
 SLEEP_EMOJI = "😴"  # reaction in place of a closed line when one was said recently
 
 
-class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
+class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, MemoryMixin):
     def __init__(self, config, bots, provider, api_key, state_path=STATE_PATH):
         s = config["settings"]
         self.allowed = set(s["allowed_chat_ids"])
@@ -42,6 +44,9 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         self.openers_per_day = s.get("openers_per_day", 3)
         self.debate_on = s.get("debate", True)
         self.debating = set()  # chat ids with a debate running
+        self.last_topic = {}  # chat id -> topic of the last debate
+        self.pickers = PickerBook()
+        self.debate_topics = load_topics()
         self.news_feeds = s.get("news_feeds", [])  # [{name, url}]; only the config picks URLs
         self.news_cache = None  # (fetched at, items)
         self.ask_allowed = set(s.get("ask_allowed_user_ids", []))
@@ -116,7 +121,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         offset = None
         while True:
             try:
-                params = {"timeout": 30, "allowed_updates": ["message"]}
+                params = {"timeout": 30, "allowed_updates": ["message", "callback_query"]}
                 if offset is not None:
                     params["offset"] = offset
                 for update in api.call("getUpdates", **params):
@@ -128,6 +133,9 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
 
     def handle_update(self, update, poller=None):
         """Handle one update. `poller` is the bot whose getUpdates call returned it."""
+        if "callback_query" in update:
+            self.handle_callback(update["callback_query"], poller)
+            return
         msg = update.get("message")
         if not msg or not msg.get("text"):
             return
@@ -187,11 +195,14 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
                 if topic:
                     self.start_debate(chat_id, topic)
                 else:
-                    self.say_fixed(self.auntie, chat_id, DEBATE_HINT)
+                    self.send_picker(chat_id)
                 self.maybe_update_notes(chat_id)
                 return
             if record["command"]:
                 return  # a command is only ever a command: never a chat reply
+            if self.reply_as_topic(chat_id, quoted, name, msg["text"]):
+                self.maybe_update_notes(chat_id)
+                return
             closed = self.budget.is_closed(chat_id)
             decision = decide_responders(
                 msg["text"], reply_to, self.bots, 0.0 if closed else self.chance, self.rng, self.group_aliases,
@@ -313,6 +324,8 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
         record["reply_to"] = reply_to
         record["line"][0] = reply_label(record["name"], quoted, self.bots)
         self.save()
+        if msg and self.reply_as_topic(chat_id, quoted, record["name"], msg["text"]):
+            return
         bot = next((b for b in self.bots if b.bot_id == reply_to), None)
         if bot is None or bot.name in record["direct"] or record["kind"] not in ("none", "jump"):
             return  # a message that named someone, or said "yall", was already decided
@@ -356,9 +369,10 @@ class Relay(AskMixin, NewsMixin, DebateMixin, MenuMixin, LlmMixin, MemoryMixin):
     # -- characters start chats ---------------------------------------------
 
     def timer(self):
-        """Every minute, check whether a quiet group needs an opener."""
+        """Every minute, close old topic pickers and check whether a quiet group needs an opener."""
         while True:
             time.sleep(60)
+            self.close_expired_pickers()
             if not self.openers_on:
                 continue
             for chat_id in self.allowed:

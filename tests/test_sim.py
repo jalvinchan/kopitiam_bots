@@ -76,7 +76,7 @@ def test_build_update_keeps_identical_lines_apart():
 def test_board_numbers_and_quoted():
     board = Board(io.StringIO())
     n = board.add(1, "Kaypoh", "wah")
-    assert board.quoted(n) == {"from": {"id": 1, "first_name": "Kaypoh"}, "text": "wah"}
+    assert board.quoted(n) == {"message_id": n, "date": n, "from": {"id": 1, "first_name": "Kaypoh"}, "text": "wah"}
     assert board.quoted(99) is None
 
 
@@ -133,3 +133,26 @@ def test_sim_menu_shows_the_list_on_kaypohs_bot_only(monkeypatch):
     text = out.getvalue()
     assert text.count("/news - ") == 1 and "Kaypoh menu for everyone: /news, /debate, /ask" in text
     assert "Auntie menu" not in text and "Ah Lian menu" not in text and "(none)" not in text
+
+
+def test_tap_line_is_parsed():
+    cmd = parse_line("as Ben: tap 2")
+    assert (cmd.kind, cmd.user, cmd.button) == ("tap", "Ben", 2)
+    assert parse_line("tap 1").user == DEFAULT_USER
+    assert parse_line("tap dancing is fun").kind == "chat"
+
+
+def test_sim_picker_tap_and_own_topic(monkeypatch):
+    from kopitiam.sim.__main__ import Sim
+
+    relay, _ = make_relay(monkeypatch, {}, allowed_chat_ids=[SIM_CHAT_ID], daily_call_cap=0)
+    out = io.StringIO()
+    board = Board(out)
+    relay.api = {b.id: FakeTelegram(b, board) for b in BOTS}
+    sim = Sim.__new__(Sim)
+    sim.relay, sim.board, sim.roster = relay, board, Roster()
+    sim.run(["/debate", "as Ben: tap 4", "as Ben: reply 3: teh vs kopi", "tap 1", "tap 9"])
+    text = out.getvalue()
+    assert "(tap 4) ✍️ My own topic" in text and "Ben is giving a topic…" in text and "reply box opens" in text
+    assert "Topic: teh vs kopi (picked by Ben)" in text and "auntie closed" in text
+    assert "(no button 9 to tap)" in text

@@ -11,7 +11,6 @@ DEBATE_ROUNDS = 2
 DEBATE_CALLS = DEBATE_ROUNDS * 2 + 1  # four argument lines and one verdict
 MAX_SIDE_CHARS = 60
 
-DEBATE_HINT = "Debate what? Type like this: /debate kopi vs teh"
 DEBATE_OPENING = "Okay, {a} says {x}, {b} says {y}. Two rounds, then you all vote. Start!"
 DEBATE_OPENING_NO_SIDES = "Okay, {a} says yes, {b} says no. Two rounds. Start!"
 
@@ -25,7 +24,12 @@ def parse_debate(text, usernames):
     m = re.match(r"/debate(?:@(\w+))?(?:\s+(\S.*))?$", text.strip(), re.IGNORECASE | re.DOTALL)
     if not m or (m.group(1) and m.group(1).lower() not in {u.lower() for u in usernames}):
         return None
-    return " ".join((m.group(2) or "").split())[:200]
+    return clean_topic(m.group(2) or "")
+
+
+def clean_topic(text):
+    """One line, at most 200 characters."""
+    return " ".join(text.split())[:200]
 
 
 def parse_sides(topic):
@@ -96,6 +100,7 @@ class DebateMixin:
             self.say_fixed(auntie, chat_id, auntie.refuse_line)
         else:
             self.debating.add(chat_id)
+            self.last_topic[chat_id] = topic  # the picker does not suggest it again
             plan = build_plan(topic, self.kaypoh, self.ahlian, auntie, self.rng)
             log.info("Chat %s | debate starts: %r", chat_id, topic)
             self.say_fixed(auntie, chat_id, plan.opening)

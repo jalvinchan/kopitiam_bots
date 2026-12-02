@@ -71,6 +71,7 @@ Type lines on stdin; replies print on stdout (so a script or agent can pipe line
 
 - `hello Auntie`: speak as the default fake user (Alex). `as Ben: hello`: any other fake name. `Boss` is the only user who may `/ask`.
 - `reply 3: yes lah`: reply to message `[3]` (also `as Ben: reply 3: yes lah`).
+- `tap 2` (also `as Ben: tap 2`): tap button 2 of the last topic picker (send `/debate` first). `reply N: <topic>` answers the picker with your own topic. A debate calls the real LLM; to try only the picker, type `!cap 0` first.
 - `/news`, `/debate kopi vs teh`, `/ask ...`: as in the group. `/menu`: the "/" menu each bot would show. The debate poll shows as question and options; a reaction shows as `(Kaypoh reacts 👀 to [5])`.
 - `!chance 0.5`, `!seed 1`, `!cap 5` (daily call cap, to see the closed line), `!open` (a character starts a chat now), `!reset`, `!wait`, `!quit`. At end of input it waits for a running debate or `/ask`.
 
@@ -169,7 +170,9 @@ Emoji inside a message: each character has a `text_emojis` list in `config.toml`
 
 - `/debate kopi vs teh` (also `or`, `/`): two sides, handed out at random. Auntie opens with a fixed line that names who has which side. 2 rounds (Kaypoh, Ah Lian, Kaypoh, Ah Lian), 1-2 lines each; every turn repeats the topic and that character's side. Auntie ends with a verdict, then a poll "Kopi or teh?" with the two sides.
 - `/debate <topic>` without two sides (for example "pineapple on pizza"): Kaypoh is for, Ah Lian is against, Auntie judges. No poll.
-- 5 LLM calls (4 lines and the verdict). Refused with Auntie's `refuse_line` (no LLM call) if fewer than 5 remain in that group's `daily_call_cap`. One debate at a time per group: a second `/debate` gets Auntie's `busy_line`. A bare `/debate` gets Auntie's hint line.
+- 5 LLM calls (4 lines and the verdict). Refused with Auntie's `refuse_line` (no LLM call) if fewer than 5 remain in that group's `daily_call_cap`. One debate at a time per group: a second `/debate` gets Auntie's `busy_line`.
+- A bare `/debate` (tapped from the "/" menu) gets Auntie's topic picker (no LLM call): 3 random topics from `topics/debate.txt` (one per line, each under 25 characters; never the chat's last debate topic) and "✍️ My own topic". Anyone in the chat can tap. A topic starts the debate. "My own topic" opens the reply box for the person who tapped. A reply with text to the picker or to "What topic?" is also the topic.
+- A used picker loses its buttons. A picker closes after 10 minutes. A tap on a closed picker, or during a debate, shows a pop-up and posts nothing. Pickers and the last topic are kept in memory only: a restart forgets them.
 
 ### News
 
@@ -205,7 +208,7 @@ Set `ask_run_as = "kopitiam-ask"` in `config.toml`. The relay then runs `sudo -n
 
 ## Code layout
 
-`python -m kopitiam` runs the package `kopitiam/`: `config.py` (paths, config files, `.env`), `telegram.py`, `llm.py` (provider calls and the reply prompt), `characters.py` (personas, events), `routing.py` (who replies, chains, openers, call caps), `state.py` (history, `data/state.json`, memory notes), `ask.py`, `news.py`, `debate.py` and `menu.py` (the commands and the "/" menu), `relay.py` (the polling loop that ties it together), `sim/` (the terminal simulator). Tests are in `tests/`, one file per module. The log goes to `logs/` and the saved state to `data/`. Both folders are made at start-up and are gitignored.
+`python -m kopitiam` runs the package `kopitiam/`: `config.py` (paths, config files, `.env`), `telegram.py`, `llm.py` (provider calls and the reply prompt), `characters.py` (personas, events), `routing.py` (who replies, chains, openers, call caps), `state.py` (history, `data/state.json`, memory notes), `ask.py`, `news.py`, `debate.py` and `menu.py` (the commands and the "/" menu), `picker.py` (the topic picker's logic) and `picker_relay.py` (its Telegram side), `relay.py` (the polling loop that ties it together), `sim/` (the terminal simulator). Tests are in `tests/`, one file per module. The log goes to `logs/` and the saved state to `data/`. Both folders are made at start-up and are gitignored.
 
 ## Upgrading
 

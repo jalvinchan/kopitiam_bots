@@ -3,7 +3,7 @@
 import pytest
 from types import SimpleNamespace
 from datetime import datetime, timedelta
-from kopitiam.debate import DEBATE_HINT, build_plan, parse_debate, parse_sides
+from kopitiam.debate import build_plan, parse_debate, parse_sides
 from helpers import K, A, L, BOTS, USERNAMES, debate_relay, debate_update
 
 
@@ -119,15 +119,6 @@ def test_debate_command_auntie_opens_then_runs_and_second_gets_her_wait_line(mon
     assert [(n, m) for n, m, _ in calls] == [("Auntie", "sendMessage")] and "Two rounds, then you all vote" in calls[0][2]["text"]
     relay.handle_update(debate_update(2, "/debate@auntie_bot teh vs kopi"), K)
     assert [(n, p["text"]) for n, _, p in calls][1:] == [("Auntie", "wait lah")]
-
-
-def test_bare_debate_gets_one_fixed_hint_from_auntie(monkeypatch):
-    relay, calls = debate_relay(monkeypatch)
-    relay.complete = lambda *a: pytest.fail("no LLM call expected")
-    relay.handle_update(debate_update(1, "/debate"), K)
-    assert [(n, m, p["text"]) for n, m, p in calls] == [("Auntie", "sendMessage", DEBATE_HINT)]
-    assert DEBATE_HINT == "Debate what? Type like this: /debate kopi vs teh"
-    assert relay.debating == set()
 
 
 def test_debate_refused_when_fewer_than_five_calls_left(monkeypatch):

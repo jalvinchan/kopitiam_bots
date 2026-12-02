@@ -63,7 +63,12 @@ def debate_relay(monkeypatch, **extra):
     relay, _ = make_relay(monkeypatch, {}, **extra)
     relay.reply = type(relay).reply.__get__(relay)
     calls = []
-    relay.api = {b.id: SimpleNamespace(call=lambda method, _b=b, **p: calls.append((_b.name, method, p))) for b in BOTS}
+
+    def call(name, method, params):
+        calls.append((name, method, params))
+        return {"message_id": 1000 + len(calls), "date": 5000 + len(calls)}  # what Telegram says about a sent message
+
+    relay.api = {b.id: SimpleNamespace(call=lambda method, _b=b, **p: call(_b.name, method, p)) for b in BOTS}
     return relay, calls
 
 
