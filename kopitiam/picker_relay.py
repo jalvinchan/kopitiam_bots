@@ -45,7 +45,7 @@ class PickerMixin:
         name = user.get("first_name") or user.get("username") or "Someone"
         with self.lock:
             tap = self.pickers.tap(
-                chat_id, message.get("message_id"), query.get("data"), name, chat_id in self.debating, self.now()
+                chat_id, message.get("message_id"), query.get("data"), user.get("id"), chat_id in self.debating, self.now()
             )
             log.info("Chat %s | %s taps the debate picker: %s", chat_id, name, tap.kind)
             self.answer_tap(host, query["id"], {"closed": CLOSED_TEXT, "busy": BUSY_TEXT}.get(tap.kind))
@@ -65,11 +65,11 @@ class PickerMixin:
         if sent:
             picker.prompt_sent_at = sent["date"]
 
-    def reply_as_topic(self, chat_id, quoted, name, text):
-        """If this reply answers a live picker, it is the topic: start the debate and return True."""
+    def reply_as_topic(self, chat_id, user_id, name, quoted, text):
+        """If this reply answers the user's own live picker, it is the topic: start the debate and return True."""
         if not self.debate_on:
             return False
-        picker = self.pickers.find_reply(chat_id, quoted, self.auntie.bot_id, self.now())
+        picker = self.pickers.find_reply(chat_id, user_id, quoted, self.auntie.bot_id, self.now())
         if picker is None:
             return False
         topic = clean_topic(text)

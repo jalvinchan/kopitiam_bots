@@ -50,7 +50,7 @@ class Picker:
     topics: list
     since: datetime  # the 10 minutes count from here: sent, or the tap on "My own topic"
     state: str = OPEN
-    typist: str = ""  # who tapped "My own topic"
+    typist_id: int = 0  # user id of who tapped "My own topic": only their reply is a topic
     prompt_sent_at: int = 0  # Telegram date of the "What topic?" message
 
     def expired(self, now):
@@ -73,7 +73,7 @@ class PickerBook:
     def add(self, picker):
         self.pickers[picker.chat_id, picker.message_id] = picker
 
-    def tap(self, chat_id, message_id, data, name, debating, now):
+    def tap(self, chat_id, message_id, data, user_id, debating, now):
         """What a button tap means; moves the picker to its next state."""
         picker = self.pickers.get((chat_id, message_id))
         if picker is None or picker.expired(now):
@@ -86,20 +86,20 @@ class PickerBook:
         if debating:
             return Tap("busy")
         if data == OWN_DATA:
-            picker.state, picker.typist, picker.since = TYPING, name, now
+            picker.state, picker.typist_id, picker.since = TYPING, user_id, now
             return Tap("own", picker)
         picker.state = USED
         return Tap("topic", picker, choices[data])
 
-    def find_reply(self, chat_id, quoted, host_id, now):
-        """The live picker that a reply to `quoted` answers, or None. `quoted` is Telegram's reply_to_message:
+    def find_reply(self, chat_id, user_id, quoted, host_id, now):
+        """The live picker that this user's reply to `quoted` answers, or None. `quoted` is Telegram's reply_to_message:
         the host bot's "What topic?" message (a reply to the picker itself is normal chat), found by its date
         and text, because its id can differ between bots."""
         if (quoted.get("from") or {}).get("id") != host_id:
             return None
         seen = (quoted.get("date"), quoted.get("text"))
         for p in self.pickers.values():
-            if p.chat_id != chat_id or p.state != TYPING or p.expired(now):
+            if p.chat_id != chat_id or p.typist_id != user_id or p.state != TYPING or p.expired(now):
                 continue
             if seen == (p.prompt_sent_at, OWN_PROMPT):
                 return p

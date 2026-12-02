@@ -12,6 +12,7 @@ from kopitiam.picker_relay import load_topics
 NOW = datetime(2026, 1, 1, 12, 0)
 LATER = NOW + timedelta(minutes=10)
 HOST = {"id": 2}
+BEN, CAT = 8, 9
 
 
 def book():
@@ -21,7 +22,7 @@ def book():
 
 
 def tap(b, data="debate:1", debating=False, now=NOW, message_id=50):
-    return b.tap(-1, message_id, data, "Ben", debating, now)
+    return b.tap(-1, message_id, data, BEN, debating, now)
 
 
 def test_topic_file_has_about_twenty_short_different_topics():
@@ -72,7 +73,7 @@ def test_tap_a_topic_uses_the_picker_once():
 def test_tap_own_topic_waits_for_that_person():
     b = book()
     result = tap(b, OWN_DATA, now=NOW + timedelta(minutes=9))
-    assert (result.kind, result.picker.state, result.picker.typist) == ("own", TYPING, "Ben")
+    assert (result.kind, result.picker.state, result.picker.typist_id) == ("own", TYPING, BEN)
     assert tap(b, "debate:0").kind == "ignore"
     assert b.expire(LATER) == []  # the 10 minutes start again at this tap
 
@@ -106,21 +107,26 @@ QUOTED = {"from": HOST, "date": 905, "text": OWN_PROMPT, "message_id": 12345}  #
 
 def test_reply_is_found_by_the_prompts_date_and_text():
     b, picker = typing_book()
-    assert b.find_reply(-1, QUOTED, 2, NOW) is picker
-    assert b.find_reply(-2, QUOTED, 2, NOW) is None
-    assert b.find_reply(-1, {**QUOTED, "from": {"id": 3}}, 2, NOW) is None
-    assert b.find_reply(-1, {**QUOTED, "date": 906}, 2, NOW) is None
-    assert b.find_reply(-1, {**QUOTED, "text": "other line"}, 2, NOW) is None
-    assert b.find_reply(-1, {}, 2, NOW) is None
-    assert b.find_reply(-1, QUOTED, 2, LATER) is None
+    assert b.find_reply(-1, BEN, QUOTED, 2, NOW) is picker
+    assert b.find_reply(-2, BEN, QUOTED, 2, NOW) is None
+    assert b.find_reply(-1, BEN, {**QUOTED, "from": {"id": 3}}, 2, NOW) is None
+    assert b.find_reply(-1, BEN, {**QUOTED, "date": 906}, 2, NOW) is None
+    assert b.find_reply(-1, BEN, {**QUOTED, "text": "other line"}, 2, NOW) is None
+    assert b.find_reply(-1, BEN, {}, 2, NOW) is None
+    assert b.find_reply(-1, BEN, QUOTED, 2, LATER) is None
     picker.state = USED
-    assert b.find_reply(-1, QUOTED, 2, NOW) is None
+    assert b.find_reply(-1, BEN, QUOTED, 2, NOW) is None
+
+
+def test_only_the_tappers_reply_is_a_topic():
+    b, _ = typing_book()
+    assert b.find_reply(-1, CAT, QUOTED, 2, NOW) is None
 
 
 def test_reply_to_the_picker_message_is_not_a_topic():
     for text in (PICKER_PROMPT, typing_text("Ben")):
         b, _ = typing_book()
-        assert b.find_reply(-1, {**QUOTED, "text": text}, 2, NOW) is None
+        assert b.find_reply(-1, BEN, {**QUOTED, "text": text}, 2, NOW) is None
 
 
 def test_expire_returns_unused_pickers_and_drops_all():

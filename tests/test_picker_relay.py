@@ -30,8 +30,8 @@ def open_picker(group, i=1, text="/debate"):
     return picker
 
 
-def tap(group, picker, data="debate:0", name="Ben"):
-    query = {"id": "q", "data": data, "from": {"id": 8, "is_bot": False, "first_name": name},
+def tap(group, picker, data="debate:0", name="Ben", user_id=7):
+    query = {"id": "q", "data": data, "from": {"id": user_id, "is_bot": False, "first_name": name},
              "message": {"message_id": picker.message_id, "chat": {"id": -1, "type": "group"}}}
     group.relay.handle_update({"update_id": 1, "callback_query": query}, A)
 
@@ -79,11 +79,11 @@ def test_tap_topic_edits_the_picker_and_starts_the_debate(group):
 
 def test_own_topic_mentions_the_tapper_and_their_reply_starts_the_debate(group):
     picker = open_picker(group)
-    tap(group, picker, "debate:own")
-    assert of(group, "editMessageText")[0]["text"] == "Ben is giving a topic…"
+    tap(group, picker, "debate:own", name="Ali")
+    assert of(group, "editMessageText")[0]["text"] == "Ali is giving a topic…"
     [prompt] = of(group, "sendMessage")
     assert prompt["text"] == OWN_PROMPT and prompt["reply_markup"] == {"force_reply": True, "selective": True}
-    assert prompt["entities"][0]["type"] == "text_mention" and prompt["entities"][0]["user"]["id"] == 8
+    assert prompt["entities"][0]["type"] == "text_mention" and prompt["entities"][0]["user"]["id"] == 7
     group.calls.clear()
     group.relay.handle_update(reply(2, "Kaypoh  vs\nAh Lian", picker.prompt_sent_at, OWN_PROMPT), K)
     assert of(group, "editMessageText")[0]["text"] == "Topic: Kaypoh vs Ah Lian (picked by Ali)"
@@ -117,6 +117,19 @@ def test_topic_reply_starts_one_debate_across_bot_copies(group):
     for bot in group.relay.bots:
         topic_reply(group, picker, 2, "teh vs kopi", bot)
     assert len(group.started) == 1 and len(of(group, "editMessageText")) == 1
+
+
+def test_someone_elses_reply_to_what_topic_is_normal_chat(group):
+    chatted = []
+    group.relay.reply = lambda bot, *a, **k: chatted.append(bot.name)
+    picker = open_picker(group)
+    tap(group, picker, "debate:own", user_id=8)  # Ali (user 7) did not tap
+    group.calls.clear()
+    topic_reply(group, picker, 2, "teh vs kopi")
+    assert chatted == ["Auntie"] and group.started == [] and of(group, "editMessageText") == []
+    group.relay.handle_update(debate_update(3, "durian or not"), K)  # the same, with reply info in a late copy only
+    topic_reply(group, picker, 3, "durian or not", A)
+    assert group.started == [] and of(group, "editMessageText") == []
 
 
 def test_reply_info_only_in_a_late_copy_still_starts_the_debate(group):

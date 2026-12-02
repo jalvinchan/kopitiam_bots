@@ -200,7 +200,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, 
                 return
             if record["command"]:
                 return  # a command is only ever a command: never a chat reply
-            if self.reply_as_topic(chat_id, quoted, name, msg["text"]):
+            if self.reply_as_topic(chat_id, sender.get("id"), name, quoted, msg["text"]):
                 self.maybe_update_notes(chat_id)
                 return
             closed = self.budget.is_closed(chat_id)
@@ -324,7 +324,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, 
         record["reply_to"] = reply_to
         record["line"][0] = reply_label(record["name"], quoted, self.bots)
         self.save()
-        if msg and self.reply_as_topic(chat_id, quoted, record["name"], msg["text"]):
+        if msg and self.reply_as_topic(chat_id, msg["from"].get("id"), record["name"], quoted, msg["text"]):
             return
         bot = next((b for b in self.bots if b.bot_id == reply_to), None)
         if bot is None or bot.name in record["direct"] or record["kind"] not in ("none", "jump"):
