@@ -75,7 +75,7 @@ class PickerMixin:
         return True
 
     def close_expired_pickers(self):
-        """From the timer: nobody typed a topic in time."""
+        """From the timer: nobody picked or typed a topic in time. The edit also removes any buttons."""
         with self.lock:
             for picker in self.pickers.expire(self.now()):
                 self.edit_picker(picker, CLOSED_TEXT)

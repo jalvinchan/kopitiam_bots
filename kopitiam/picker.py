@@ -106,7 +106,7 @@ class PickerBook:
         return None
 
     def expire(self, now):
-        """Drop old pickers. Returns those still waiting for a typed topic: their message needs the closed text."""
+        """Drop old pickers. Returns the unused ones (open or waiting for text): their message needs the closed text."""
         old = [key for key, p in self.pickers.items() if p.expired(now)]
         dropped = [self.pickers.pop(key) for key in old]
-        return [p for p in dropped if p.state == TYPING]
+        return [p for p in dropped if p.state != USED]

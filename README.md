@@ -172,7 +172,7 @@ Emoji inside a message: each character has a `text_emojis` list in `config.toml`
 - `/debate <topic>` without two sides (for example "pineapple on pizza"): Kaypoh is for, Ah Lian is against, Auntie judges. No poll.
 - 5 LLM calls (4 lines and the verdict). Refused with Auntie's `refuse_line` (no LLM call) if fewer than 5 remain in that group's `daily_call_cap`. One debate at a time per group: a second `/debate` gets Auntie's `busy_line`.
 - A bare `/debate` (tapped from the "/" menu) gets Auntie's topic picker (no LLM call): 3 random topics from `topics/debate.txt` (one per line, each under 25 characters; never the chat's last debate topic) and "✍️ My own topic". Anyone in the chat can tap. A topic starts the debate. "My own topic" opens the reply box for the person who tapped. A reply with text to the picker or to "What topic?" is also the topic.
-- A used picker loses its buttons. A picker closes after 10 minutes. A tap on a closed picker, or during a debate, shows a pop-up and posts nothing. Pickers and the last topic are kept in memory only: a restart forgets them.
+- A used picker loses its buttons. An unused picker closes after 10 minutes: the message changes to "This one closed, send /debate again". A tap on a closed picker, or during a debate, shows a pop-up and posts nothing. Pickers and the last topic are kept in memory only: a restart forgets them.
 
 ### News
 

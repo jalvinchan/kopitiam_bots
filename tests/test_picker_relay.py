@@ -153,3 +153,13 @@ def test_failed_picker_send_keeps_no_picker(group):
     group.relay.api[A.id] = SimpleNamespace(call=fail)
     group.relay.handle_update(debate_update(1, "/debate"), K)
     assert group.relay.pickers.pickers == {}
+
+
+def test_an_old_open_picker_is_edited_to_the_closed_text(group):
+    picker = open_picker(group)
+    later(group, 11)
+    group.relay.close_expired_pickers()
+    assert [(m, p["message_id"], p["text"]) for _, m, p in group.calls] == [("editMessageText", picker.message_id, CLOSED_TEXT)]
+    group.calls.clear()
+    tap(group, picker)  # a tap that was already on its way
+    assert [(m, p.get("text")) for _, m, p in group.calls] == [("answerCallbackQuery", CLOSED_TEXT)]

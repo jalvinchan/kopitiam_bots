@@ -104,10 +104,13 @@ def test_reply_while_typing_matches_both_messages_and_not_after_use():
     assert b.find_reply(-1, {"from": HOST, "date": 905, "text": OWN_PROMPT}, 2, NOW) is None
 
 
-def test_expire_returns_only_pickers_still_waiting_for_text():
+def test_expire_returns_unused_pickers_and_drops_all():
     b = book()
-    b.add(Picker(-1, 51, 901, ["a", "b", "c"], NOW))
+    for message_id in (51, 52):
+        b.add(Picker(-1, message_id, 901, ["a", "b", "c"], NOW))
     waiting = tap(b, OWN_DATA).picker
+    tap(b, message_id=51)  # used: its buttons are gone already
+    still_open = b.pickers[-1, 52]
     assert b.expire(NOW) == []
-    assert b.expire(LATER) == [waiting]
+    assert b.expire(LATER) == [waiting, still_open]
     assert b.pickers == {}
