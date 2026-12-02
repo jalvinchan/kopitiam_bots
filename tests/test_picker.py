@@ -16,7 +16,7 @@ HOST = {"id": 2}
 
 def book():
     b = PickerBook()
-    b.add(Picker(-1, 50, 900, ["a", "b", "c"], NOW))
+    b.add(Picker(-1, 50, ["a", "b", "c"], NOW))
     return b
 
 
@@ -93,32 +93,40 @@ def test_unknown_button_data_is_ignored():
     assert tap(book(), "debate:7").kind == "ignore"
 
 
-def test_reply_is_found_by_the_hosts_message_date_and_text():
-    b = book()
-    quoted = {"from": HOST, "date": 900, "text": PICKER_PROMPT, "message_id": 12345}  # another bot's id
-    assert b.find_reply(-1, quoted, 2, NOW) is not None
-    assert b.find_reply(-2, quoted, 2, NOW) is None
-    assert b.find_reply(-1, {**quoted, "from": {"id": 3}}, 2, NOW) is None
-    assert b.find_reply(-1, {**quoted, "date": 901}, 2, NOW) is None
-    assert b.find_reply(-1, {**quoted, "text": "other line"}, 2, NOW) is None
-    assert b.find_reply(-1, {}, 2, NOW) is None
-    assert b.find_reply(-1, quoted, 2, LATER) is None
-
-
-def test_reply_while_typing_matches_both_messages_and_not_after_use():
+def typing_book():
+    """A book whose picker waits for a typed topic; its "What topic?" message is dated 905."""
     b = book()
     picker = tap(b, OWN_DATA).picker
     picker.prompt_sent_at = 905
-    for date, text in ((905, OWN_PROMPT), (900, typing_text("Ben"))):
-        assert b.find_reply(-1, {"from": HOST, "date": date, "text": text}, 2, NOW) is picker
+    return b, picker
+
+
+QUOTED = {"from": HOST, "date": 905, "text": OWN_PROMPT, "message_id": 12345}  # another bot's id
+
+
+def test_reply_is_found_by_the_prompts_date_and_text():
+    b, picker = typing_book()
+    assert b.find_reply(-1, QUOTED, 2, NOW) is picker
+    assert b.find_reply(-2, QUOTED, 2, NOW) is None
+    assert b.find_reply(-1, {**QUOTED, "from": {"id": 3}}, 2, NOW) is None
+    assert b.find_reply(-1, {**QUOTED, "date": 906}, 2, NOW) is None
+    assert b.find_reply(-1, {**QUOTED, "text": "other line"}, 2, NOW) is None
+    assert b.find_reply(-1, {}, 2, NOW) is None
+    assert b.find_reply(-1, QUOTED, 2, LATER) is None
     picker.state = USED
-    assert b.find_reply(-1, {"from": HOST, "date": 905, "text": OWN_PROMPT}, 2, NOW) is None
+    assert b.find_reply(-1, QUOTED, 2, NOW) is None
+
+
+def test_reply_to_the_picker_message_is_not_a_topic():
+    for text in (PICKER_PROMPT, typing_text("Ben")):
+        b, _ = typing_book()
+        assert b.find_reply(-1, {**QUOTED, "text": text}, 2, NOW) is None
 
 
 def test_expire_returns_unused_pickers_and_drops_all():
     b = book()
     for message_id in (51, 52):
-        b.add(Picker(-1, message_id, 901, ["a", "b", "c"], NOW))
+        b.add(Picker(-1, message_id, ["a", "b", "c"], NOW))
     waiting = tap(b, OWN_DATA).picker
     tap(b, message_id=51)  # used: its buttons are gone already
     still_open = b.pickers[-1, 52]

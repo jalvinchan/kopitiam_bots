@@ -91,20 +91,40 @@ def test_own_topic_mentions_the_tapper_and_their_reply_starts_the_debate(group):
     assert len(of(group, "sendMessage")) == 1  # only the opening: naming characters in a topic is not chat
 
 
-def test_reply_to_the_picker_is_a_topic_once_across_bot_copies(group):
+def own_topic(group):
+    """A picker after Ben tapped "My own topic", and the quoted date of its "What topic?" message."""
     picker = open_picker(group)
-    update = reply(2, "teh vs kopi", picker.sent_at, PICKER_PROMPT)
+    tap(group, picker, "debate:own")
+    group.calls.clear()
+    return picker
+
+
+def topic_reply(group, picker, i, text, bot=K):
+    group.relay.handle_update(reply(i, text, picker.prompt_sent_at, OWN_PROMPT), bot)
+
+
+def test_reply_to_the_picker_message_is_normal_chat(group):
+    chatted = []
+    group.relay.reply = lambda bot, *a, **k: chatted.append(bot.name)
+    picker = open_picker(group)
+    group.relay.handle_update(reply(2, "wah so many choices", 5001, PICKER_PROMPT), K)
+    assert chatted == ["Auntie"] and group.started == [] and of(group, "editMessageText") == []
+    assert group.relay.pickers.pickers[-1, picker.message_id] is picker
+
+
+def test_topic_reply_starts_one_debate_across_bot_copies(group):
+    picker = own_topic(group)
     for bot in group.relay.bots:
-        group.relay.handle_update(update, bot)
+        topic_reply(group, picker, 2, "teh vs kopi", bot)
     assert len(group.started) == 1 and len(of(group, "editMessageText")) == 1
 
 
 def test_reply_info_only_in_a_late_copy_still_starts_the_debate(group):
-    picker = open_picker(group)
+    picker = own_topic(group)
     group.relay.handle_update(debate_update(2, "teh vs kopi"), K)
     assert group.started == []
-    group.relay.handle_update(reply(2, "teh vs kopi", picker.sent_at, PICKER_PROMPT), A)
-    group.relay.handle_update(reply(2, "teh vs kopi", picker.sent_at, PICKER_PROMPT), A)
+    topic_reply(group, picker, 2, "teh vs kopi", A)
+    topic_reply(group, picker, 2, "teh vs kopi", A)
     assert len(group.started) == 1
 
 
@@ -113,8 +133,11 @@ def test_tap_or_reply_during_a_debate(group):
     group.relay.debating.add(-1)
     tap(group, picker)
     assert [(m, p.get("text")) for _, m, p in group.calls] == [("answerCallbackQuery", BUSY_TEXT)]
+    group.relay.debating.clear()
+    tap(group, picker, "debate:own")
+    group.relay.debating.add(-1)
     group.calls.clear()
-    group.relay.handle_update(reply(2, "teh", picker.sent_at, PICKER_PROMPT), K)
+    topic_reply(group, picker, 2, "teh")
     assert [p["text"] for p in of(group, "sendMessage")] == ["wait lah"]
     assert of(group, "editMessageText") == [] and group.started == []
 

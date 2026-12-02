@@ -47,7 +47,6 @@ def keyboard(topics):
 class Picker:
     chat_id: int
     message_id: int  # as the host bot sees it (other bots may see another id)
-    sent_at: int  # Telegram date of the picker message: the same for every bot
     topics: list
     since: datetime  # the 10 minutes count from here: sent, or the tap on "My own topic"
     state: str = OPEN
@@ -94,14 +93,15 @@ class PickerBook:
 
     def find_reply(self, chat_id, quoted, host_id, now):
         """The live picker that a reply to `quoted` answers, or None. `quoted` is Telegram's reply_to_message:
-        a message of the host bot, found by its date and text, because its id can differ between bots."""
+        the host bot's "What topic?" message (a reply to the picker itself is normal chat), found by its date
+        and text, because its id can differ between bots."""
         if (quoted.get("from") or {}).get("id") != host_id:
             return None
         seen = (quoted.get("date"), quoted.get("text"))
         for p in self.pickers.values():
-            if p.chat_id != chat_id or p.state == USED or p.expired(now):
+            if p.chat_id != chat_id or p.state != TYPING or p.expired(now):
                 continue
-            if seen in ((p.sent_at, PICKER_PROMPT), (p.sent_at, typing_text(p.typist)), (p.prompt_sent_at, OWN_PROMPT)):
+            if seen == (p.prompt_sent_at, OWN_PROMPT):
                 return p
         return None
 

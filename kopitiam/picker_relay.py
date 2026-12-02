@@ -31,7 +31,7 @@ class PickerMixin:
         topics = choose_topics(self.debate_topics, self.last_topic.get(chat_id), self.rng)
         sent = self.post_as_host(chat_id, PICKER_PROMPT, reply_markup=keyboard(topics))
         if sent:
-            self.pickers.add(Picker(chat_id, sent["message_id"], sent["date"], topics, self.now()))
+            self.pickers.add(Picker(chat_id, sent["message_id"], topics, self.now()))
 
     def handle_callback(self, query, poller=None):
         """A button tap. Every tap gets an answer; only the bot that sent the picker receives it."""
