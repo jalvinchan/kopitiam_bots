@@ -15,8 +15,17 @@ MAX_TOPIC_CHARS = 200
 
 DEBATE_OPENING = "Okay, {a} says {x}, {b} says {y}. Two rounds, then you all vote. Start!"
 DEBATE_OPENING_NO_SIDES = "Okay, {a} says yes, {b} says no. Two rounds. Start!"
+DEBATE_OPENING_OPEN = "Okay, {a} and {b} each pick a different answer. Two rounds. Start!"
 
 SIDES_SPLIT = re.compile(r"\s+vs\.?\s+|\s+or\s+|\s*/\s*", re.IGNORECASE)
+WH_WORD = r"(?:who|whom|whose|which|where|what(?!\s+if\b))"
+# "Who is better, kopi or teh" and "Kopi or teh, which is better": the options are without the question around them
+LEAD_IN = re.compile(r"^(?:if|who|which|what|where)\b[^,:?]*[,:?]\s*", re.IGNORECASE)
+TAIL = re.compile(r"[,:;?]\s*(?:who|which|what)\b.*$", re.IGNORECASE)
+# a text that still starts like this is a sentence, not a pair: its first "side" would carry the question
+ASKS = re.compile(rf"^(?:{WH_WORD}|if|is|are|am|do|does|did|should|can|could|will|would)\b", re.IGNORECASE)
+OPEN_QUESTION = re.compile(rf"(?:^|[,:;.?]\s*){WH_WORD}\b|^if\b.*\b(?:who|which|what)\b", re.IGNORECASE)
+CHOICE = re.compile(r"\s(?:or|vs\.?)\s(?!(?:not|no)\b)", re.IGNORECASE)
 
 
 def parse_debate(text, usernames):
@@ -45,11 +54,21 @@ def is_topic(topic):
 
 
 def parse_sides(topic):
-    """('kopi', 'teh') for 'kopi vs teh' (also 'or' and '/'), or None when the topic has no two sides."""
-    parts = [p.strip(" ?!.,") for p in SIDES_SPLIT.split(topic, maxsplit=1)]
+    """('kopi', 'teh') for 'kopi vs teh' (also 'or' and '/'), or None when the topic does not name two clear sides."""
+    options = TAIL.sub("", LEAD_IN.sub("", topic))
+    if ASKS.match(options):
+        return None
+    parts = [p.strip(" ?!.,") for p in SIDES_SPLIT.split(options, maxsplit=1)]
     if len(parts) != 2 or not all(parts) or any(len(p) > MAX_SIDE_CHARS for p in parts):
         return None
+    if parts[1].lower() in ("not", "no"):  # "worth it or not" is a yes/no topic
+        return None
     return parts[0], parts[1]
+
+
+def is_open_question(topic):
+    """True when "yes" and "no" do not answer the topic: "who ...", "which ...", "is it X or Y"."""
+    return bool(OPEN_QUESTION.search(topic) or (ASKS.match(topic) and CHOICE.search(topic)))
 
 
 @dataclass
@@ -57,7 +76,7 @@ class DebatePlan:
     opening: str  # Auntie's fixed opening line
     turns: list  # [(bot, instruction)] for Kaypoh and Ah Lian, in order
     verdict: tuple  # (bot, instruction) for Auntie
-    poll: tuple  # (question, options), or None when the topic has no two sides
+    poll: tuple  # (question, options), or None when the topic does not name two sides
 
 
 def turn_instruction(topic, side, round_no, first):
@@ -81,6 +100,15 @@ def build_plan(topic, kaypoh, ahlian, auntie, rng):
         pair_text = f"{a.name} had {x}, {b.name} had {y}"
         question = x[:1].upper() + x[1:] + f" or {y}?"
         poll = (question, [x, y])
+    elif is_open_question(topic):  # no fixed sides: the second speaker has seen the first one's answer
+        keep = "name it, and keep it in both rounds"
+        side_text = {
+            kaypoh.id: f"one answer of your own to the question ({keep})",
+            ahlian.id: f"a different answer from {kaypoh.name}'s, never the same one ({keep})",
+        }
+        opening = DEBATE_OPENING_OPEN.format(a=kaypoh.name, b=ahlian.name)
+        pair_text = f"{kaypoh.name} and {ahlian.name} each argued their own answer"
+        poll = None
     else:
         side_text = {a.id: f'FOR "{topic}"', b.id: f'AGAINST "{topic}"'}
         opening = DEBATE_OPENING_NO_SIDES.format(a=a.name, b=b.name)

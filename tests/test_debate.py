@@ -3,7 +3,7 @@
 import pytest
 from types import SimpleNamespace
 from datetime import datetime, timedelta
-from kopitiam.debate import build_plan, clean_topic, is_topic, parse_debate, parse_sides
+from kopitiam.debate import build_plan, clean_topic, is_open_question, is_topic, parse_debate, parse_sides
 from helpers import K, A, L, BOTS, USERNAMES, debate_relay, debate_update
 
 
@@ -46,6 +46,48 @@ def test_parse_sides():
     assert parse_sides("pineapple on pizza") is None
     assert parse_sides("kopi vs ") is None
     assert parse_sides("x vs " + "y" * 61) is None
+
+
+@pytest.mark.parametrize("topic, sides", [
+    ("Who makes better drinks, kopi stall or teh stall?", ("kopi stall", "teh stall")),
+    ("Which is nicer: prata or thosai", ("prata", "thosai")),
+    ("Kopi or teh, which is better?", ("Kopi", "teh")),
+    ("If it rains, bus or taxi", ("bus", "taxi")),
+])
+def test_parse_sides_leaves_out_the_question_around_the_options(topic, sides):
+    assert parse_sides(topic) == sides
+    assert plan_for(topic).poll[1] == list(sides)
+
+
+@pytest.mark.parametrize("topic", [
+    "Who will win the race",
+    "Which hawker stall is the best?",
+    "If the lift breaks, who will climb first",
+    "If the lift breaks who will climb first",
+    "If the cat or the dog gets lost, who will find it",
+    "Where to eat tonight",
+    "Which is nicer prata or thosai",
+    "Is it better to walk or cycle",
+])
+def test_open_question_asks_each_debater_for_a_different_answer(topic):
+    assert parse_sides(topic) is None and is_open_question(topic)
+    plan = plan_for(topic)
+    assert plan.opening == "Okay, Kaypoh and Ah Lian each pick a different answer. Two rounds. Start!"
+    assert plan.poll is None
+    for bot, instruction in plan.turns:
+        assert "yes" not in instruction and "AGAINST" not in instruction
+        expected = "one answer of your own" if bot is K else "a different answer from Kaypoh's"
+        assert f"Your side: {expected}" in instruction
+    assert "each argued their own answer" in plan.verdict[1]
+
+
+@pytest.mark.parametrize("topic", [
+    "pineapple on pizza", "Is the new lift slow", "Is queueing worth it or not", "Should shops open 24/7",
+    "A person who naps is lazy", "What if lunch is free", "Long queue: worth it?",
+])
+def test_yes_no_topic_keeps_yes_and_no(topic):
+    assert not is_open_question(topic)
+    assert " says yes, " in plan_for(topic).opening
 
 
 def test_two_sided_plan_gives_each_arguer_one_side_and_repeats_it_every_turn():
