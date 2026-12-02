@@ -81,10 +81,21 @@ def test_two_sided_plan_ends_with_aunties_verdict_and_a_poll_of_the_two_sides():
 
 def test_one_sided_plan_is_for_against_and_has_no_poll():
     plan = plan_for("pineapple on pizza")
-    assert plan.opening == "Okay, Kaypoh says yes, Ah Lian says no. Two rounds. Start!"
     assert [b.name for b, _ in plan.turns] == ["Kaypoh", "Ah Lian", "Kaypoh", "Ah Lian"]
-    assert 'FOR "pineapple on pizza"' in plan.turns[0][1] and 'AGAINST "pineapple on pizza"' in plan.turns[1][1]
     assert plan.poll is None and plan.verdict[0] is A
+
+
+def test_yes_and_no_are_handed_out_at_random_and_the_whole_plan_agrees():
+    openings = set()
+    for seed in range(20):
+        plan = plan_for("pineapple on pizza", seed)
+        openings.add(plan.opening)
+        sides = {bot.name: instruction.split("Your side: ")[1].split(' "')[0] for bot, instruction in plan.turns}
+        yes, no = sorted(sides, key=lambda name: sides[name] != "FOR")
+        assert (sides[yes], sides[no]) == ("FOR", "AGAINST")
+        assert plan.opening == f"Okay, {yes} says yes, {no} says no. Two rounds. Start!"
+        assert f"{yes} was for it, {no} was against it" in plan.verdict[1]
+    assert len(openings) == 2
 
 
 def test_debate_runs_two_rounds_then_verdict_then_poll_for_two_sides(monkeypatch):

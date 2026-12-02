@@ -69,12 +69,12 @@ def turn_instruction(topic, side, round_no, first):
 
 
 def build_plan(topic, kaypoh, ahlian, auntie, rng):
-    """The whole debate as data. With two sides, a coin toss gives one side to each of Kaypoh and Ah Lian."""
+    """The whole debate as data. With two sides, a coin toss decides which of Kaypoh and Ah Lian takes which side."""
+    pair = [kaypoh, ahlian]
+    rng.shuffle(pair)
+    a, b = pair  # a takes the first side (or "yes"), b the other
     sides = parse_sides(topic)
     if sides:
-        pair = [kaypoh, ahlian]
-        rng.shuffle(pair)
-        a, b = pair
         x, y = sides
         side_text = {a.id: f'"{x}" (the other one has "{y}")', b.id: f'"{y}" (the other one has "{x}")'}
         opening = DEBATE_OPENING.format(a=a.name, b=b.name, x=x, y=y)
@@ -82,9 +82,9 @@ def build_plan(topic, kaypoh, ahlian, auntie, rng):
         question = x[:1].upper() + x[1:] + f" or {y}?"
         poll = (question, [x, y])
     else:
-        side_text = {kaypoh.id: f'FOR "{topic}"', ahlian.id: f'AGAINST "{topic}"'}
-        opening = DEBATE_OPENING_NO_SIDES.format(a=kaypoh.name, b=ahlian.name)
-        pair_text = f"{kaypoh.name} was for it, {ahlian.name} was against it"
+        side_text = {a.id: f'FOR "{topic}"', b.id: f'AGAINST "{topic}"'}
+        opening = DEBATE_OPENING_NO_SIDES.format(a=a.name, b=b.name)
+        pair_text = f"{a.name} was for it, {b.name} was against it"
         poll = None
     turns = []
     for round_no in range(1, DEBATE_ROUNDS + 1):
