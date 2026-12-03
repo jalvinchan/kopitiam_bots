@@ -1,12 +1,13 @@
 """Tests for kopitiam: openers. No network."""
 
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from kopitiam.llm import LENGTH_RULE
-from kopitiam.openers import opener_instruction, parse_active_hours, should_open
-from helpers import human_update, make_relay
+from kopitiam.openers import load_poll_questions, opener_instruction, parse_active_hours, poll_options, should_open
+from helpers import BOTS, FixedRng, human_update, make_relay
 
 
 # --- characters start chats ---
@@ -193,3 +194,91 @@ def test_a_group_without_its_own_hours_uses_the_default(monkeypatch):
 def test_opener_instruction_may_pick_up_a_note_about_a_friend_without_reusing_a_tease():
     instruction = opener_instruction(datetime(2026, 11, 26, 12, 0))
     assert "remember something about a friend" in instruction and "Never reuse a tease" in instruction
+
+
+# --- poll openers ---
+
+
+def poll_relay(monkeypatch, now, chance=1.0, members=("Ali", "Mei"), **extra):
+    relay, spoken = opener_relay(monkeypatch, now, opener_poll_chance=chance, **extra)
+    relay.members[-1] = {str(i): name for i, name in enumerate(members)}
+    relay.rng = FixedRng(0.1)
+    polls = []
+
+    def call(method, **params):
+        polls.append((method, params))
+        return {"message_id": len(polls), "date": 1, "poll": {"id": f"p{len(polls)}"}}
+
+    relay.api = {bot.id: SimpleNamespace(call=call) for bot in BOTS}
+    return relay, spoken, polls
+
+
+def vote(poll_id, option_ids=(0,)):
+    return {"poll_answer": {"poll_id": poll_id, "user": {"id": 7, "is_bot": False}, "option_ids": list(option_ids)}}
+
+
+def test_a_poll_opener_replaces_the_text_opener(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="kopitiam")
+    now = [datetime(2026, 11, 26, 12, 0)]
+    relay, spoken, polls = poll_relay(monkeypatch, now)
+    relay.maybe_open(-1)
+    assert spoken == [] and len(polls) == 1
+    method, params = polls[0]
+    assert method == "sendPoll" and params["is_anonymous"] is False
+    assert params["question"] == relay.opener_questions[0]
+    assert params["options"] == [{"text": "Ali"}, {"text": "Mei"}]
+    assert "Chat -1 | Kaypoh starts a chat with a poll" in caplog.messages
+    assert f"(poll) {params['question']}" in relay.history.render(-1)
+
+
+@pytest.mark.parametrize("chance, members", [(0.05, ("Ali", "Mei")), (1.0, ("Ali",)), (1.0, ("Ali", "Ali"))])
+def test_the_opener_is_text_when_the_chance_misses_or_there_are_under_two_friends(monkeypatch, chance, members):
+    now = [datetime(2026, 11, 26, 12, 0)]
+    relay, spoken, polls = poll_relay(monkeypatch, now, chance=chance, members=members)
+    relay.maybe_open(-1)
+    assert len(spoken) == 1 and polls == []
+
+
+def test_a_vote_answers_the_poll_opener_once(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="kopitiam")
+    now = [datetime(2026, 11, 26, 9, 0)]
+    relay, _, polls = poll_relay(monkeypatch, now)
+    relay.maybe_open(-1)
+    quiet_hours_later(relay, now)
+    assert len(polls) == 1  # nobody answered yet
+    relay.handle_update(vote("p1", option_ids=()))  # a retracted vote
+    relay.handle_update(vote("unknown"))
+    assert relay.waiting_openers
+    relay.handle_update(vote("p1"))
+    relay.handle_update(vote("p1", option_ids=(1,)))
+    assert relay.waiting_openers == {} and relay.last_activity[-1] == relay.now()
+    assert caplog.messages.count("Chat -1 | opener poll voted") == 1
+
+
+def test_poll_questions_do_not_repeat_until_all_were_asked(monkeypatch):
+    now = [datetime(2026, 11, 26, 9, 0)]
+    relay, _, polls = poll_relay(monkeypatch, now, openers_per_day=99)
+    relay.opener_questions = ["Q1?", "Q2?"]
+    for _ in range(3):
+        relay.waiting_openers.clear()
+        relay.last_activity[-1] = relay.now() - timedelta(hours=4)
+        relay.maybe_open(-1)
+    assert [p["question"] for _, p in polls] == ["Q1?", "Q2?", "Q1?"]
+
+
+def test_a_failed_poll_does_not_wait_for_a_vote(monkeypatch):
+    now = [datetime(2026, 11, 26, 9, 0)]
+    relay, _, _ = poll_relay(monkeypatch, now)
+    relay.api = {}  # every Telegram call fails
+    relay.maybe_open(-1)
+    assert relay.waiting_openers == {} and relay.opener_polls == {} and relay.history.render(-1) == ""
+
+
+def test_poll_options_are_at_most_ten_friends():
+    members = {str(i): f"Friend {i}" for i in range(14)}
+    assert len(poll_options(members, FixedRng(0))) == 10
+
+
+def test_every_poll_question_fits_telegram():
+    questions = load_poll_questions()
+    assert len(questions) >= 10 and all(q.startswith("Who is more likely to ") and len(q) <= 300 for q in questions)

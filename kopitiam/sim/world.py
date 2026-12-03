@@ -67,6 +67,7 @@ class FakeTelegram:
             n = self.board.add(self.bot.bot_id, self.bot.name, f"(poll) {params['question']}")
             self.board.show(f"[{n}] {self.bot.name} posts a POLL: {params['question']}")
             self.board.show("      " + "  ".join(f"({i}) {o}" for i, o in enumerate(options, 1)))
+            return {"message_id": n, "date": n, "poll": {"id": str(n)}}
         elif method == "setMessageReaction":
             emoji = params["reaction"][0]["emoji"]
             self.board.show(f"      ({self.bot.name} reacts {emoji} to [{params['message_id']}])")

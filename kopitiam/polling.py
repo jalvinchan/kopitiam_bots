@@ -51,7 +51,7 @@ class PollMixin:
     def poll_once(self, bot, offset, outage):
         """One getUpdates call and its updates. Returns the next offset. Keeps going whatever happens; never logs URLs."""
         try:
-            params = {"timeout": 30, "allowed_updates": ["message", "callback_query"]}
+            params = {"timeout": 30, "allowed_updates": ["message", "callback_query", "poll_answer"]}
             if offset is not None:
                 params["offset"] = offset
             updates = self.api[bot.id].call("getUpdates", **params)

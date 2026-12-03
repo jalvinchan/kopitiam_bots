@@ -24,6 +24,7 @@ quiet_hours = 3          # quiet for this long (hours)...
 active_hours = "08:00-23:00" # ...and local time inside this range
 group_active_hours = {}  # other opener hours for some groups, by chat id; set it in config.local.toml (see README)
 openers_per_day = 3      # per group
+opener_poll_chance = 0.25 # share of openers that are a one-tap poll ("who is more likely to..." from topics/opener_polls.txt); 0 = never
 debate = true            # "/debate <topic>": 2 rounds, Kaypoh vs Ah Lian, Auntie judges (5 calls); a poll for "x vs y" topics
 news_feeds = [           # "/news" gossip: the relay fetches these RSS feeds (never the model); cached 30 min
     { name = "CNA", url = "https://www.channelnewsasia.com/rssfeeds/8395986" },

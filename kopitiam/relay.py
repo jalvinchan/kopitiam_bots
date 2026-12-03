@@ -16,7 +16,7 @@ from .ask_box import AskBoxes
 from .debate import DebateMixin, parse_debate
 from .menu import MenuMixin
 from .news import NewsMixin, parse_news
-from .openers import OpenerMixin, parse_active_hours
+from .openers import OpenerMixin, load_poll_questions, parse_active_hours
 from .config import STATE_PATH
 from .llm import LlmMixin, NetworkError
 from .picker import PickerBook
@@ -47,6 +47,10 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, MenuMixi
         self.group_hours = {  # chat id -> opener window of a group that does not use active_hours
             int(chat): parse_active_hours(hours) for chat, hours in s.get("group_active_hours", {}).items()
         }
+        self.opener_poll_chance = s.get("opener_poll_chance", 0.25)
+        self.opener_questions = load_poll_questions()
+        self.asked_questions = {}  # chat id -> opener poll questions already asked there (in memory only)
+        self.opener_polls = {}  # poll id -> chat id, opener polls nobody has voted on yet
         self.debate_on = s.get("debate", True)
         self.debating = set()  # chat ids with a debate running
         self.last_topic = {}  # chat id -> topic of the last debate
@@ -128,6 +132,9 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, MenuMixi
         """Handle one update. `poller` is the bot whose getUpdates call returned it."""
         if "callback_query" in update:
             self.handle_callback(update["callback_query"], poller)
+            return
+        if "poll_answer" in update:
+            self.handle_poll_answer(update["poll_answer"])
             return
         msg = update.get("message")
         if not msg:
@@ -384,13 +391,15 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, MenuMixi
                     log.warning("Opener error: %s", type(e).__name__)
 
     def send_poll(self, bot, chat_id, question, options):
+        """Post a non-anonymous poll. Returns Telegram's message, or None if it failed."""
         log.info("Chat %s | %s poll: %r %r", chat_id, bot.name, question, options)
         try:
-            self.api[bot.id].call(
+            return self.api[bot.id].call(
                 "sendPoll", chat_id=chat_id, question=question, options=[{"text": o} for o in options], is_anonymous=False
             )
         except Exception as e:
             log.warning("%s poll error: %s", bot.name, type(e).__name__)
+            return None
 
     def save(self):
         try:

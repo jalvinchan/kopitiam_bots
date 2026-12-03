@@ -4,10 +4,32 @@ import logging
 from datetime import time as dtime, timedelta
 
 from .characters import part_of_day
+from .config import HERE
 from .llm import LENGTH_RULE
+from .picker import parse_topics
 from .routing import run_chain
 
 log = logging.getLogger("kopitiam")
+
+POLL_QUESTIONS_PATH = HERE / "topics" / "opener_polls.txt"
+MAX_POLL_OPTIONS = 10
+
+
+def load_poll_questions(path=POLL_QUESTIONS_PATH):
+    """The "who is more likely to..." questions, or none (every opener is then text) if the file is missing."""
+    try:
+        return parse_topics(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        log.warning("No %s: openers have no polls", path.name)
+        return []
+
+
+def poll_options(members, rng):
+    """The friends' names as poll options, at most MAX_POLL_OPTIONS; None with fewer than two names."""
+    names = list(dict.fromkeys(members.values()))
+    if len(names) < 2:
+        return None
+    return rng.sample(names, MAX_POLL_OPTIONS) if len(names) > MAX_POLL_OPTIONS else names
 
 
 LATEST_END = dtime(23, 59)
@@ -60,6 +82,53 @@ def opener_instruction(now):
 class OpenerMixin:
     """Relay methods for openers. The relay's timer calls maybe_open every minute."""
 
+    def plan_opener_poll(self, chat_id):
+        """(question, options) when this opener is a poll instead of text, else None."""
+        options = poll_options(self.members.get(chat_id, {}), self.rng)
+        if not options or not self.opener_questions or self.rng.random() >= self.opener_poll_chance:
+            return None
+        asked = self.asked_questions.setdefault(chat_id, set())
+        fresh = [q for q in self.opener_questions if q not in asked]
+        if not fresh:  # all used: start again
+            asked.clear()
+            fresh = self.opener_questions
+        return self.rng.choice(fresh), options
+
+    def open_with_poll(self, bot, chat_id, question, options):
+        sent = self.send_poll(bot, chat_id, question, options)
+        if not sent:
+            return
+        self.asked_questions[chat_id].add(question)
+        self.waiting_openers[chat_id] = self.now()
+        self.opener_polls[sent["poll"]["id"]] = chat_id
+        self.history.add(chat_id, bot.name, f"(poll) {question}", self.now())
+        self.save()
+
+    def open_with_text(self, bot, chat_id, now):
+        instructions = [opener_instruction(now)]  # only the first speaker opens; chained replies are normal
+
+        def respond(speaker):
+            if not instructions:
+                return self.reply(speaker, chat_id)
+            text = self.reply(speaker, chat_id, instructions.pop())
+            if text:
+                self.waiting_openers[chat_id] = self.now()
+            return text
+
+        run_chain([bot], self.bots, respond, self.max_chain)
+
+    def handle_poll_answer(self, answer):
+        """A vote. Only opener polls matter, and only the first vote on each (a retracted vote has no options).
+        Polls from before a restart are not known."""
+        with self.lock:
+            if not answer.get("option_ids"):
+                return
+            chat_id = self.opener_polls.pop(answer.get("poll_id"), None)
+            if chat_id is None:
+                return
+            log.info("Chat %s | opener poll voted", chat_id)
+            self.note_human_activity(chat_id)
+
     def note_human_activity(self, chat_id, sent_at=None):
         """A friend did something in this group: it is not quiet, and an opener waiting there is answered.
         `sent_at` (the Telegram send time; None = just now): a message sent before the opener does not answer it."""
@@ -84,15 +153,9 @@ class OpenerMixin:
             turn = self.next_opener.get(chat_id, 0)
             self.next_opener[chat_id] = turn + 1
             bot = self.bots[turn % len(self.bots)]
-            log.info("Chat %s | %s starts a chat", chat_id, bot.name)
-            instructions = [opener_instruction(now)]  # only the first speaker opens; chained replies are normal
-
-            def respond(speaker):
-                if not instructions:
-                    return self.reply(speaker, chat_id)
-                text = self.reply(speaker, chat_id, instructions.pop())
-                if text:
-                    self.waiting_openers[chat_id] = self.now()
-                return text
-
-            run_chain([bot], self.bots, respond, self.max_chain)
+            poll = self.plan_opener_poll(chat_id)
+            log.info("Chat %s | %s starts a chat%s", chat_id, bot.name, " with a poll" if poll else "")
+            if poll:
+                self.open_with_poll(bot, chat_id, *poll)
+            else:
+                self.open_with_text(bot, chat_id, now)
