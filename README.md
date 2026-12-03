@@ -27,7 +27,7 @@ The first rule that fits decides, so a message gets one clear set of answerers:
 3. A Telegram reply to a character: only that character. A tiny one (only emoji, or one of `tiny_replies` in `config.toml`, such as "ok", "lol", "haha"; case and a final ".", "!" or "~" do not matter) gets one emoji reaction from that character instead of a reply: no LLM call, also with `reactions = false` and at the daily cap. `tiny_replies = []` switches this off.
 4. Otherwise with a 10% chance (`jump_in_chance`) one random character jumps in, never the same one twice in a row.
 
-A normal reply or an opener is asked to stay at about 25 words at most (one sentence is fine); debate lines, the `/ask` answer, `/news` gossip and memory notes have their own limits.
+A normal reply or an opener is asked to stay at about 25 words at most (one sentence is fine). A normal reply may run to about 80 words when a friend clearly asks for detail, steps, a recipe or an explanation (the prompt asks this, the code does not check it); debate lines, the `/ask` answer, `/news` gossip and memory notes have their own limits.
 
 When a human asked (rules 1 to 3), a character's reply that names another character lets that one answer, once (`max_chain = 1`). Nobody follows on a jump-in or an opener. Nobody answers the same human message twice. Characters call each other by name, never by `@handle`. Openers take turns between the three.
 

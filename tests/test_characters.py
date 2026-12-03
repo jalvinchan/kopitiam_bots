@@ -136,7 +136,7 @@ def test_reaction_emojis_are_not_shared_and_no_wink_smirk():
     by_id = {c["id"]: c["reaction_emojis"] for c in config["characters"]}
     assert by_id == {"kaypoh": ["👀", "😱", "🤩", "🤔"], "auntie": ["👍", "❤", "🙏", "🥱"], "ahlian": ["💅", "🤡", "😭", "🤣", "🔥"]}
     assert len({e for emojis in by_id.values() for e in emojis}) == sum(len(v) for v in by_id.values())
-    assert config["settings"]["max_tokens"] == 120
+    assert config["settings"]["max_tokens"] == 200  # an 80-word answer must not stop mid-sentence
 
 
 def test_no_random_polls_left_in_settings_code_or_kaypohs_persona():

@@ -7,7 +7,7 @@ allowed_chat_ids = []
 provider = "deepseek"            # "deepseek" or "claude"; only that provider's key is needed in .env
 default_model = "deepseek-flash" # used when provider = "deepseek"
 claude_model = "claude-haiku-5-5" # used when provider = "claude"
-max_tokens = 120
+max_tokens = 200 # room for the longer reply (about 80 words) when a friend asks for steps or an explanation
 timezone = "Asia/Singapore" # local time given to the characters with every request
 history_size = 30        # messages kept per group and fed to every call
 jump_in_chance = 0.10    # chance that ONE random character joins in on a human message that names nobody

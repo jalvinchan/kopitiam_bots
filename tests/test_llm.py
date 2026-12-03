@@ -9,7 +9,7 @@ import pytest
 
 from kopitiam.ask import ask_instruction
 from kopitiam.debate import turn_instruction
-from kopitiam.llm import LENGTH_RULE, REPEAT_REMINDER, NetworkError, pick_provider, with_retries
+from kopitiam.llm import LENGTH_RULE, REPEAT_REMINDER, REPLY_LENGTH_RULE, NetworkError, pick_provider, with_retries
 from kopitiam.routing import reply_reason
 from helpers import K, A, L, make_relay
 
@@ -120,8 +120,15 @@ def test_normal_reply_has_the_word_limit_and_an_instructed_one_does_not(monkeypa
     relay.generate(bot, -1)
     relay.generate(bot, -1, turn_instruction("kopi", "yes", first=True))
     relay.generate(bot, -1, ask_instruction("a fact"))
-    assert seen[0].splitlines()[-2] == f"{REPEAT_REMINDER} {LENGTH_RULE}"
+    assert seen[0].splitlines()[-2] == f"{REPEAT_REMINDER} {REPLY_LENGTH_RULE}"
     assert all(LENGTH_RULE not in prompt and REPEAT_REMINDER in prompt for prompt in seen[1:])
+
+
+def test_a_reply_may_be_longer_only_when_a_friend_asks_for_detail():
+    assert REPLY_LENGTH_RULE.startswith(LENGTH_RULE)  # normal chat keeps the short rule
+    assert "steps, a recipe or an explanation" in REPLY_LENGTH_RULE and "80 words" in REPLY_LENGTH_RULE
+    shared = Path(__file__).resolve().parent.parent / "personas" / "_shared.md"
+    assert "80 words" in shared.read_text(encoding="utf-8")
 
 
 def test_persona_files_give_no_line_counts_that_disagree_with_the_word_limit():
