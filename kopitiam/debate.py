@@ -7,15 +7,14 @@ from dataclasses import dataclass
 
 log = logging.getLogger("kopitiam")
 
-DEBATE_ROUNDS = 2
-DEBATE_CALLS = DEBATE_ROUNDS * 2 + 1  # four argument lines and one verdict
+DEBATE_CALLS = 3  # one argument line each and one verdict
 MAX_SIDE_CHARS = 60
 MIN_TOPIC_CHARS = 3
 MAX_TOPIC_CHARS = 200
 
-DEBATE_OPENING = "Okay, {a} says {x}, {b} says {y}. Two rounds, then you all vote. Start!"
-DEBATE_OPENING_NO_SIDES = "Okay, {a} says yes, {b} says no. Two rounds. Start!"
-DEBATE_OPENING_OPEN = "Okay, {a} and {b} each pick a different answer. Two rounds. Start!"
+DEBATE_OPENING = "Okay, {a} says {x}, {b} says {y}. One round, then you all vote. Start!"
+DEBATE_OPENING_NO_SIDES = "Okay, {a} says yes, {b} says no. One round, then you all vote. Start!"
+DEBATE_OPENING_OPEN = "Okay, {a} and {b} each pick a different answer. One round, then you all vote. Start!"
 
 # "/" splits only with spaces around it ("kopi / teh") or letters on both sides ("kopi/teh", not "24/7")
 SIDES_SPLIT = re.compile(r"\s+vs\.?\s+|\s+or\s+|\s+/\s+|(?<=[^\W\d_])/(?=[^\W\d_])", re.IGNORECASE)
@@ -85,15 +84,21 @@ class DebatePlan:
     opening: str  # Auntie's fixed opening line
     turns: list  # [(bot, instruction)] for Kaypoh and Ah Lian, in order
     verdict: tuple  # (bot, instruction) for Auntie
-    poll: tuple  # (question, options), or None when the topic does not name two sides
+    poll: tuple  # (question, options): every debate ends with one
 
 
-def turn_instruction(topic, side, round_no, first):
+def turn_instruction(topic, side, first):
     follow = "Open with your case." if first else "Answer the other one's last line."
     return (
-        f"We are in a debate on this topic: {topic}. Your side: {side}. This is round {round_no} of {DEBATE_ROUNDS}. "
+        f"We are in a debate on this topic: {topic}. Your side: {side}. You each speak only once. "
         f"{follow} Argue only your own side, never the other one. Keep it to one or two short lines."
     )
+
+
+def as_question(topic):
+    """The topic as a poll question: first letter capital, a "?" unless it already ends a sentence."""
+    question = topic[:1].upper() + topic[1:]
+    return question if question.endswith(("?", ".", "!", "…")) else question + "?"
 
 
 def build_plan(topic, kaypoh, ahlian, auntie, rng):
@@ -109,10 +114,9 @@ def build_plan(topic, kaypoh, ahlian, auntie, rng):
         side_text = {a.id: f'"{x}" (the other one has "{y}")', b.id: f'"{y}" (the other one has "{x}")'}
         opening = DEBATE_OPENING.format(a=a.name, b=b.name, x=x, y=y)
         pair_text = f"{a.name} had {x}, {b.name} had {y}"
-        question = x[:1].upper() + x[1:] + f" or {y}?"
-        poll = (question, [x, y])
+        poll = (as_question(f"{x} or {y}"), [x, y])
     elif is_open_question(topic):  # no fixed sides: the second speaker has seen the first one's answer
-        keep = "name it, and keep it in both rounds"
+        keep = "name it"
         side_text = {
             a.id: f"one answer of your own to the question ({keep})",
             b.id: f"a different answer from {a.name}'s, never the same one ({keep})",
@@ -120,16 +124,13 @@ def build_plan(topic, kaypoh, ahlian, auntie, rng):
         speakers = (a, b)
         opening = DEBATE_OPENING_OPEN.format(a=a.name, b=b.name)
         pair_text = f"{a.name} and {b.name} each argued their own answer"
-        poll = None
+        poll = (f"Who answered better: {topic}", [a.name, b.name])  # their answers are not known yet
     else:
         side_text = {a.id: f'FOR "{topic}"', b.id: f'AGAINST "{topic}"'}
         opening = DEBATE_OPENING_NO_SIDES.format(a=a.name, b=b.name)
         pair_text = f"{a.name} was for it, {b.name} was against it"
-        poll = None
-    turns = []
-    for round_no in range(1, DEBATE_ROUNDS + 1):
-        for bot in speakers:
-            turns.append((bot, turn_instruction(topic, side_text[bot.id], round_no, first=not turns)))
+        poll = (as_question(topic), ["Yes", "No"])
+    turns = [(bot, turn_instruction(topic, side_text[bot.id], first=i == 0)) for i, bot in enumerate(speakers)]
     verdict = (
         auntie,
         f"You are the host and judge of the debate on: {topic}. {pair_text}. "
@@ -161,7 +162,7 @@ class DebateMixin:
             threading.Thread(target=self.run_debate, args=(chat_id, plan), daemon=True).start()
 
     def run_debate(self, chat_id, plan):
-        """Four argument lines, then Auntie's verdict and, for a two-sided topic, her poll (only if the verdict was posted).
+        """Two argument lines, then Auntie's verdict and her poll (the poll only if the verdict was posted).
         If the cap comes midway, Auntie says her closed line. Takes the lock one line at a time so chat goes on."""
         try:
             verdict_text = None
@@ -175,7 +176,6 @@ class DebateMixin:
                         verdict_text = text
             if verdict_text:
                 log.info("Chat %s | debate finished", chat_id)  # tools/log_stats.py counts this line
-            if plan.poll and verdict_text:
                 with self.lock:
                     self.send_poll(self.auntie, chat_id, *plan.poll)
         except Exception as e:
