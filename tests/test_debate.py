@@ -157,13 +157,30 @@ def test_verdict_is_on_this_debate_only_and_may_be_a_draw(topic):
     assert "earlier debates does not count" in instruction and "call a draw" in instruction
 
 
-def test_one_sided_plan_is_for_against_and_ends_with_a_yes_no_poll():
+def test_one_sided_plan_is_for_against():
     plan = plan_for("pineapple on pizza")
     assert [b.name for b, _ in plan.turns] == ["Kaypoh", "Ah Lian"]
-    assert plan.poll == ("Pineapple on pizza?", ["Yes", "No"]) and plan.verdict[0] is A
+    assert plan.verdict[0] is A and 'FOR "pineapple on pizza"' in plan.turns[0][1] + plan.turns[1][1]
 
 
-@pytest.mark.parametrize("topic, question", [("Long queue: worth it?", "Long queue: worth it?"), ("naps are lazy.", "Naps are lazy.")])
+@pytest.mark.parametrize("topic", [
+    "Is the new lift slow", "Should shops open 24/7", "Isn't kopi too sweet?", "Is queueing worth it or not",
+    "Queueing for food, worth it or not?", "Long queue: worth it?", "Lunch: should we queue",
+])
+def test_a_clear_yes_no_question_gets_a_yes_no_poll(topic):
+    assert plan_for(topic).poll[1] == ["Yes", "No"]
+
+
+@pytest.mark.parametrize("topic", [
+    "pineapple on pizza", "Pineapple on pizza?", "A person who naps is lazy", "How to cook rice", "Why queue?",
+    "What if lunch is free", "best durian", "Chilli on everything",
+])
+def test_any_other_one_sided_topic_polls_the_two_characters(topic):
+    question, options = plan_for(topic).poll
+    assert question == f"Who answered better: {topic}" and sorted(options) == ["Ah Lian", "Kaypoh"]
+
+
+@pytest.mark.parametrize("topic, question", [("Long queue: worth it?", "Long queue: worth it?"), ("is nap lazy.", "Is nap lazy.")])
 def test_yes_no_poll_question_adds_no_second_mark(topic, question):
     assert plan_for(topic).poll == (question, ["Yes", "No"])
 
@@ -201,10 +218,10 @@ def test_debate_runs_one_round_then_verdict_then_poll(monkeypatch):
     assert -1 not in relay.debating
 
 
-def test_one_sided_debate_posts_a_yes_no_poll_too(monkeypatch):
+def test_yes_no_debate_posts_a_yes_no_poll_too(monkeypatch):
     relay, calls = debate_relay(monkeypatch)
     relay.complete = lambda model, system, prompt: "ok"
-    relay.run_debate(-1, plan_for("pineapple on pizza"))
+    relay.run_debate(-1, plan_for("is the lift slow"))
     assert [m for _, m, _ in calls] == ["sendMessage"] * 3 + ["sendPoll"]
     assert [o["text"] for o in calls[-1][2]["options"]] == ["Yes", "No"]
 
