@@ -47,10 +47,12 @@ class SignsMixin:
             self.try_react(record, chat_id)
 
     def show_closed(self, record, chat_id, bots):
-        """The daily cap is reached: each addressed character says its closed line at most once per 30 minutes,
-        and reacts with 😴 in between. Neither costs an LLM call."""
+        """The daily cap is reached: one friend message gets at most one closed line, from the first addressed
+        character who has not said theirs in the last 30 minutes. Every other addressed one reacts with 😴.
+        Neither costs an LLM call. `record` (the message) remembers that the line was said."""
         for bot in bots:
-            if self.closed_notes.due(chat_id, bot.id, self.now()):
+            if not record.get("closed_said") and self.closed_notes.due(chat_id, bot.id, self.now()):
+                record["closed_said"] = True
                 self.say_fixed(bot, chat_id, bot.closed_line)
             else:
                 record["reactions"].append((bot, SLEEP_EMOJI))

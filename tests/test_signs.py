@@ -168,6 +168,17 @@ def test_cap_runs_out_inside_one_message_the_second_named_character_gives_a_sign
     assert [(n, p["text"]) for n, m, p in calls if m == "sendMessage"] == [("Kaypoh", "hi there"), ("Ah Lian", "ahlian closed")]
 
 
+@pytest.mark.parametrize("cap", [0, 1])  # closed before the message, or the cap runs out inside it
+def test_one_message_gets_at_most_one_closed_line(monkeypatch, cap):
+    relay, calls = debate_relay(monkeypatch, daily_call_cap=cap)
+    relay.complete = lambda model, system, prompt: "hi there"
+    say(relay, 1, "Kaypoh, Auntie and Ah Lian, hello")
+    closed = [p["text"] for _, m, p in calls if m == "sendMessage" and p["text"].endswith(" closed")]
+    assert closed == [["kaypoh closed"], ["auntie closed"]][cap]
+    asleep = [n for n, m, p in calls if m == "setMessageReaction" and p["reaction"][0]["emoji"] == "😴"]
+    assert asleep == [["Auntie", "Ah Lian"], ["Ah Lian"]][cap]
+
+
 def test_unaddressed_jump_in_that_fails_stays_silent(monkeypatch):
     relay, calls = debate_relay(monkeypatch, jump_in_chance=1.0)
     relay.generate = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down"))
