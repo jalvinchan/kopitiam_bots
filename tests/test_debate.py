@@ -163,24 +163,22 @@ def test_one_sided_plan_is_for_against():
     assert plan.verdict[0] is A and 'FOR "pineapple on pizza"' in plan.turns[0][1] + plan.turns[1][1]
 
 
-@pytest.mark.parametrize("topic", [
-    "Is the new lift slow", "Should shops open 24/7", "Isn't kopi too sweet?", "Is queueing worth it or not",
-    "Queueing for food, worth it or not?", "Long queue: worth it?", "Lunch: should we queue",
+@pytest.mark.parametrize("topic, yes_no", [
+    ("Pineapple on pizza", True), ("Chilli on everything", True),  # picker topics
+    ("Who will win the race", False),  # open
+    ("How to cook rice", False), ("Why queue?", False), ("Lunch: when to eat", False),
+    ("Long queue: worth it?", True), ("A person who naps is lazy", True), ("Is it clear how it works", True),
 ])
-def test_a_clear_yes_no_question_gets_a_yes_no_poll(topic):
-    assert plan_for(topic).poll[1] == ["Yes", "No"]
+def test_the_poll_matches_the_opening_line(topic, yes_no):
+    plan = plan_for(topic)
+    if yes_no:
+        assert " says yes, " in plan.opening and plan.poll[1] == ["Yes", "No"]
+    else:
+        assert "each pick a different answer" in plan.opening
+        assert plan.poll[0] == f"Who answered better: {topic}" and sorted(plan.poll[1]) == ["Ah Lian", "Kaypoh"]
 
 
-@pytest.mark.parametrize("topic", [
-    "pineapple on pizza", "Pineapple on pizza?", "A person who naps is lazy", "How to cook rice", "Why queue?",
-    "What if lunch is free", "best durian", "Chilli on everything",
-])
-def test_any_other_one_sided_topic_polls_the_two_characters(topic):
-    question, options = plan_for(topic).poll
-    assert question == f"Who answered better: {topic}" and sorted(options) == ["Ah Lian", "Kaypoh"]
-
-
-@pytest.mark.parametrize("topic, question", [("Long queue: worth it?", "Long queue: worth it?"), ("is nap lazy.", "Is nap lazy.")])
+@pytest.mark.parametrize("topic, question", [("Long queue: worth it?", "Long queue: worth it?"), ("naps are lazy.", "Naps are lazy.")])
 def test_yes_no_poll_question_adds_no_second_mark(topic, question):
     assert plan_for(topic).poll == (question, ["Yes", "No"])
 
@@ -218,10 +216,10 @@ def test_debate_runs_one_round_then_verdict_then_poll(monkeypatch):
     assert -1 not in relay.debating
 
 
-def test_yes_no_debate_posts_a_yes_no_poll_too(monkeypatch):
+def test_one_sided_debate_posts_a_yes_no_poll_too(monkeypatch):
     relay, calls = debate_relay(monkeypatch)
     relay.complete = lambda model, system, prompt: "ok"
-    relay.run_debate(-1, plan_for("is the lift slow"))
+    relay.run_debate(-1, plan_for("pineapple on pizza"))
     assert [m for _, m, _ in calls] == ["sendMessage"] * 3 + ["sendPoll"]
     assert [o["text"] for o in calls[-1][2]["options"]] == ["Yes", "No"]
 

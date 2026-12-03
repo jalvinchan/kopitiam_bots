@@ -27,12 +27,7 @@ TAIL = re.compile(r"[,:;?]\s*(?:who|which|what)\b.*$", re.IGNORECASE)
 ASKS = re.compile(rf"^(?:{WH_WORD}|if|is|are|am|do|does|did|should|can|could|will|would)\b", re.IGNORECASE)
 OPEN_QUESTION = re.compile(rf"(?:^|[,:;.?]\s*){WH_WORD}\b|^if\b.*\b(?:who|which|what)\b", re.IGNORECASE)
 CHOICE = re.compile(r"\s(?:or|vs\.?)\s(?!(?:not|no)\b)", re.IGNORECASE)
-# a question that "yes" or "no" answers: it starts with such a verb, or ends with "or not" or "worth it?"
-YES_NO = re.compile(
-    r"^(?:is|are|am|was|were|do|does|did|has|have|should|can|could|will|would|must)(?:n't)?\b"
-    r"|\bor (?:not|no)[?.!]*$|\bworth it\?$",
-    re.IGNORECASE,
-)
+HOW_WHY = re.compile(r"^(?:how|why|when)\b", re.IGNORECASE)  # at the start only: "yes" and "no" do not answer these
 
 
 def parse_debate(text, usernames):
@@ -80,14 +75,13 @@ def parse_sides(topic):
 
 
 def is_open_question(topic):
-    """True when "yes" and "no" do not answer the topic: "who ...", "which ...", "is it X or Y", three or more options."""
+    """True when "yes" and "no" do not answer the topic: "who ...", "which ...", "how ...", "is it X or Y",
+    three or more options. The one test for both the opening line and the poll of a debate without two sides."""
     plain = LABEL.sub("", topic)
-    return bool(OPEN_QUESTION.search(plain) or (ASKS.match(plain) and CHOICE.search(plain)) or len(split_options(topic)) > 2)
-
-
-def is_yes_no(topic):
-    """True only for a clear yes/no question. A statement or "pineapple on pizza" is not one."""
-    return not is_open_question(topic) and bool(YES_NO.search(LABEL.sub("", topic)))
+    return bool(
+        OPEN_QUESTION.search(plain) or HOW_WHY.match(plain)
+        or (ASKS.match(plain) and CHOICE.search(plain)) or len(split_options(topic)) > 2
+    )
 
 
 @dataclass
@@ -110,11 +104,6 @@ def as_question(topic):
     """The topic as a poll question: first letter capital, a "?" unless it already ends a sentence."""
     question = topic[:1].upper() + topic[1:]
     return question if question.endswith(("?", ".", "!", "…")) else question + "?"
-
-
-def who_answered_better(topic, a, b):
-    """The poll for a topic with no options of its own: the two characters."""
-    return f"Who answered better: {topic}", [a.name, b.name]
 
 
 def build_plan(topic, kaypoh, ahlian, auntie, rng):
@@ -140,12 +129,12 @@ def build_plan(topic, kaypoh, ahlian, auntie, rng):
         speakers = (a, b)
         opening = DEBATE_OPENING_OPEN.format(a=a.name, b=b.name)
         pair_text = f"{a.name} and {b.name} each argued their own answer"
-        poll = who_answered_better(topic, a, b)  # their answers are not known yet
+        poll = (f"Who answered better: {topic}", [a.name, b.name])  # their answers are not known yet
     else:
         side_text = {a.id: f'FOR "{topic}"', b.id: f'AGAINST "{topic}"'}
         opening = DEBATE_OPENING_NO_SIDES.format(a=a.name, b=b.name)
         pair_text = f"{a.name} was for it, {b.name} was against it"
-        poll = (as_question(topic), ["Yes", "No"]) if is_yes_no(topic) else who_answered_better(topic, a, b)
+        poll = (as_question(topic), ["Yes", "No"])
     turns = [(bot, turn_instruction(topic, side_text[bot.id], first=i == 0)) for i, bot in enumerate(speakers)]
     verdict = (
         auntie,
