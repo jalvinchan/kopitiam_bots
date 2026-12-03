@@ -15,7 +15,7 @@ group_aliases = ["all", "yall"] # a human message with one of these words makes 
 # A Telegram reply to a character that is only one of these (or only emoji) gets one emoji reaction, not an LLM
 # reply, even with reactions = false. [] = off.
 tiny_replies = ["ok", "okay", "okok", "k", "kk", "lol", "lmao", "haha", "hahaha", "hehe"]
-max_chain = 1            # max bot replies triggered by bot messages after one human message
+max_chain = 1            # max bot replies triggered by bot messages after one human message that asked; none after a jump-in or an opener
 daily_call_cap = 300     # LLM calls per day for each group chat; resets at local midnight
 user_msgs_per_min = 10   # per user; extra messages are ignored
 

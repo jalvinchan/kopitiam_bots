@@ -277,3 +277,18 @@ def test_prompt_has_names_not_handles_and_the_local_time(monkeypatch):
     system, prompt = seen[0]
     assert "@" not in system and "Auntie" in system and "Ah Lian" in system
     assert "Now: Sunday 29 Nov, 10:22 pm (night), Singapore time" in prompt
+
+
+CHAINING = {"Kaypoh": "Auntie, Ah Lian, you see", "Auntie": "Kaypoh aiyo", "Ah Lian": "Kaypoh eh"}
+
+
+def test_no_character_follows_on_a_jump_in(monkeypatch):
+    relay, sent = make_relay(monkeypatch, CHAINING, jump_in_chance=1.0)
+    relay.handle_update(debate_update(1, "nobody named here"), K)
+    assert len(sent) == 1
+
+
+def test_a_chain_still_follows_when_a_human_asked(monkeypatch):
+    relay, sent = make_relay(monkeypatch, CHAINING, max_chain=1)
+    relay.handle_update(debate_update(1, "Kaypoh what do you think"), K)
+    assert sent == ["Kaypoh", "Auntie"]

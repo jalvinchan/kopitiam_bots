@@ -233,7 +233,8 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, SignsMix
             record["direct"] = {b.name for b in direct}
             for bot in direct:
                 log.info("Reply decision: %s replies (%s)", bot.name, reply_reason(msg["text"], reply_to, bot, self.group_aliases))
-            run_chain(direct, self.bots, lambda b: self.reply(b, chat_id, direct=b in direct and decision.kind != "jump", record=record), self.max_chain)
+            chain_cap = 0 if decision.kind == "jump" else self.max_chain  # nobody follows on a jump-in: no human asked
+            run_chain(direct, self.bots, lambda b: self.reply(b, chat_id, direct=b in direct and decision.kind != "jump", record=record), chain_cap)
             self.maybe_update_notes(chat_id)
             if not direct and self.reactions_on:
                 reaction = pick_reaction(self.bots, self.reaction_chance, self.rng)

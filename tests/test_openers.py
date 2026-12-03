@@ -47,7 +47,7 @@ def opener_relay(monkeypatch, now, **extra):
     def fake_reply(bot, chat_id, instruction=None):
         spoken.append((bot.name, instruction))
         relay.last_activity[chat_id] = relay.now()
-        return "hi"  # names nobody, so no chain
+        return "hi"
 
     monkeypatch.setattr(relay, "reply", fake_reply)
     return relay, spoken
@@ -282,3 +282,10 @@ def test_poll_options_are_at_most_ten_friends():
 def test_every_poll_question_fits_telegram():
     questions = load_poll_questions()
     assert len(questions) >= 10 and all(q.startswith("Who is more likely to ") and len(q) <= 300 for q in questions)
+
+
+def test_no_character_follows_on_an_opener_that_names_one(monkeypatch):
+    relay, spoken = opener_relay(monkeypatch, [datetime(2026, 11, 26, 12, 0)], max_chain=2)
+    monkeypatch.setattr(relay, "reply", lambda bot, chat_id, instruction=None: spoken.append(bot.name) or "Auntie, Ah Lian, eh?")
+    relay.maybe_open(-1)
+    assert spoken == ["Kaypoh"]

@@ -7,7 +7,6 @@ from .characters import part_of_day
 from .config import HERE
 from .llm import LENGTH_RULE
 from .picker import parse_topics
-from .routing import run_chain
 
 log = logging.getLogger("kopitiam")
 
@@ -105,17 +104,9 @@ class OpenerMixin:
         self.save()
 
     def open_with_text(self, bot, chat_id, now):
-        instructions = [opener_instruction(now)]  # only the first speaker opens; chained replies are normal
-
-        def respond(speaker):
-            if not instructions:
-                return self.reply(speaker, chat_id)
-            text = self.reply(speaker, chat_id, instructions.pop())
-            if text:
-                self.waiting_openers[chat_id] = self.now()
-            return text
-
-        run_chain([bot], self.bots, respond, self.max_chain)
+        # No other character follows on, even if named: the room is left to the friends.
+        if self.reply(bot, chat_id, opener_instruction(now)):
+            self.waiting_openers[chat_id] = self.now()
 
     def handle_poll_answer(self, answer):
         """A vote. Only opener polls matter, and only the first vote on each (a retracted vote has no options).
