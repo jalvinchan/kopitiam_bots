@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from kopitiam.llm import LENGTH_RULE
+from kopitiam.relay import Relay
 from kopitiam.telegram import TelegramError
 from kopitiam.openers import is_in_group, load_poll_questions, opener_instruction, parse_active_hours, poll_options, should_open
 from helpers import BOTS, FixedRng, debate_relay, human_update, make_relay
@@ -382,3 +383,45 @@ def test_a_text_sent_before_the_opener_does_not_answer_it(monkeypatch):
     relay.maybe_open(-1)
     relay.handle_update(text_update(relay.now() - timedelta(minutes=1)))  # delivered late
     assert -1 in relay.waiting_openers
+
+
+def restarted(relay):
+    """A new relay on the same state file."""
+    config = {"settings": dict(allowed_chat_ids=[-1], jump_in_chance=0.0, max_chain=1, max_tokens=10,
+                               history_size=30, daily_call_cap=5, user_msgs_per_min=100)}
+    again = Relay(config, BOTS, "deepseek", "key", relay.state_path)
+    again.clock = relay.clock
+    again.last_activity = {-1: again.now() - timedelta(hours=4)}
+    return again
+
+
+def test_the_back_off_survives_a_restart_until_a_friend_answers(monkeypatch):
+    now = [datetime(2026, 11, 26, 9, 0)]
+    relay, _ = opener_relay(monkeypatch, now)
+    relay.maybe_open(-1)
+    again = restarted(relay)
+    assert again.waiting_openers == relay.waiting_openers != {}
+    again.reply = lambda *a, **k: pytest.fail("no new opener while the last one has no answer")
+    again.maybe_open(-1)
+    again.handle_update(media_update(again.now()))  # a photo answers it, and that is saved too
+    assert restarted(again).waiting_openers == {}
+
+
+def test_a_vote_after_a_restart_answers_the_waiting_poll(monkeypatch):
+    now = [datetime(2026, 11, 26, 9, 0)]
+    relay, _, _ = poll_relay(monkeypatch, now)
+    relay.maybe_open(-1)
+    again = restarted(relay)
+    again.handle_update(vote("p1"))
+    assert again.waiting_openers == {} and restarted(again).waiting_openers == {}
+
+
+def test_a_vote_on_an_old_poll_is_activity_but_does_not_answer_a_newer_opener(monkeypatch):
+    now = [datetime(2026, 11, 26, 9, 0)]
+    relay, _, _ = poll_relay(monkeypatch, now)
+    relay.maybe_open(-1)  # poll p1, no vote
+    relay.note_human_activity(-1)  # a message answers it
+    quiet_hours_later(relay, now)  # poll p2
+    relay.last_activity[-1] = relay.now() - timedelta(hours=1)
+    relay.handle_update(vote("p1"))
+    assert relay.waiting_openers[-1].poll_id == "p2" and relay.last_activity[-1] == relay.now()

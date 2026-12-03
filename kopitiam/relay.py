@@ -50,7 +50,6 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, SignsMix
         self.opener_poll_chance = s.get("opener_poll_chance", 0.25)
         self.opener_questions = load_poll_questions()
         self.asked_questions = {}  # chat id -> opener poll questions already asked there (in memory only)
-        self.opener_polls = {}  # poll id -> chat id, opener polls nobody has voted on yet
         self.debate_on = s.get("debate", True)
         self.debating = set()  # chat ids with a debate running
         self.last_topic = {}  # chat id -> topic of the last debate
@@ -101,8 +100,11 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, SignsMix
         self.members = {}  # chat id -> {user id: first name} of humans who have spoken
         self.notes = {}  # chat id -> {bot id: [note lines about the humans]}
         self.counts = {}  # chat id -> human messages seen
+        self.waiting_openers = {}  # chat id -> Waiting: an opener no friend has answered yet
         self.state_path = state_path
-        load_state(self.state_path, self.history, self.members, self.notes, self.counts)
+        load_state(self.state_path, self.history, self.members, self.notes, self.counts, self.waiting_openers)
+        # poll id -> chat id, opener polls nobody has voted on yet. After a restart only the unanswered ones are known.
+        self.opener_polls = {w.poll_id: chat_id for chat_id, w in self.waiting_openers.items() if w.poll_id}
         self.budget = Budget(s["daily_call_cap"], s["user_msgs_per_min"])
         self.rng = random.Random()
         self.lock = threading.Lock()  # one human message handled at a time
@@ -112,7 +114,6 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, SignsMix
         self.next_opener = {}  # chat id -> index of the character who opens next (they take turns)
         self.warned = set()
         self.opener_counts = DailyCounter(self.now)
-        self.waiting_openers = {}  # chat id -> when an opener no friend has answered yet was posted
         self.ask_counts = DailyCounter(self.now)
         self.last_activity = {chat_id: self.now() for chat_id in self.allowed}  # last message in each group
         self.api = {}
@@ -357,7 +358,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, SignsMix
 
     def save(self):
         try:
-            save_state(self.state_path, self.history, self.members, self.notes, self.counts)
+            save_state(self.state_path, self.history, self.members, self.notes, self.counts, self.waiting_openers)
         except OSError as e:
             log.warning("Cannot save state: %s", type(e).__name__)
 

@@ -7,6 +7,7 @@ from .characters import part_of_day
 from .config import HERE
 from .llm import LENGTH_RULE
 from .picker import parse_topics
+from .state import Waiting
 from .telegram import TelegramError
 
 log = logging.getLogger("kopitiam")
@@ -128,8 +129,9 @@ class OpenerMixin:
             return
         log.info("Chat %s | %s starts a chat with a poll", chat_id, bot.name)  # only once sent: log_stats counts it
         self.asked_questions[chat_id].add(question)
-        self.waiting_openers[chat_id] = self.now()
-        self.opener_polls[sent["poll"]["id"]] = chat_id
+        poll_id = sent["poll"]["id"]
+        self.waiting_openers[chat_id] = Waiting(self.now(), poll_id)
+        self.opener_polls[poll_id] = chat_id
         self.history.add(chat_id, bot.name, f"(poll) {question}", self.now())
         self.save()
 
@@ -137,27 +139,34 @@ class OpenerMixin:
         # No other character follows on, even if named: the room is left to the friends.
         if self.reply(bot, chat_id, opener_instruction(now)):  # None: nothing was posted
             log.info("Chat %s | %s starts a chat", chat_id, bot.name)  # only once sent: log_stats counts it
-            self.waiting_openers[chat_id] = self.now()
+            self.waiting_openers[chat_id] = Waiting(self.now())
+            self.save()
 
     def handle_poll_answer(self, answer):
-        """A vote. Only opener polls matter, and only the first vote on each (a retracted vote has no options).
-        Polls from before a restart are not known."""
+        """A vote. Only the first vote on each opener poll counts (a retracted vote has no options). It is activity,
+        and it answers that poll's opener only: never a newer one."""
         with self.lock:
             if not answer.get("option_ids"):
                 return
-            chat_id = self.opener_polls.pop(answer.get("poll_id"), None)
+            poll_id = answer.get("poll_id")
+            chat_id = self.opener_polls.pop(poll_id, None)
             if chat_id is None:
                 return
             log.info("Chat %s | opener poll voted", chat_id)
-            self.note_human_activity(chat_id)
+            waiting = self.waiting_openers.get(chat_id)
+            if waiting and waiting.poll_id == poll_id:
+                self.note_human_activity(chat_id)
+            else:
+                self.last_activity[chat_id] = self.now()
 
     def note_human_activity(self, chat_id, sent_at=None):
         """A friend did something in this group: it is not quiet, and an opener waiting there is answered.
         `sent_at` (the Telegram send time; None = just now): a message sent before the opener does not answer it."""
         self.last_activity[chat_id] = self.now()
-        opened = self.waiting_openers.get(chat_id)
-        if opened and (sent_at is None or sent_at >= opened.replace(microsecond=0)):  # Telegram times are whole seconds
+        waiting = self.waiting_openers.get(chat_id)
+        if waiting and (sent_at is None or sent_at >= waiting.at.replace(microsecond=0)):  # Telegram times are whole seconds
             del self.waiting_openers[chat_id]
+            self.save()
             log.info("Chat %s | opener answered", chat_id)
 
     def maybe_open(self, chat_id):

@@ -5,7 +5,9 @@ import logging
 import os
 import re
 from collections import deque
+from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 
 log = logging.getLogger("kopitiam")
 
@@ -65,22 +67,30 @@ class History:
         self.buffers.pop(chat_id, None)
 
 
-def save_state(path, history, members, notes=None, counts=None):
-    """Write history, members, notes and message counts to `path` via a temp file, so a crash cannot leave a half-written file."""
+class Waiting(NamedTuple):
+    """An opener no friend has answered yet."""
+
+    at: datetime  # when it was posted
+    poll_id: str = None  # for a poll opener
+
+
+def save_state(path, history, members, notes=None, counts=None, waiting=None):
+    """Write history, members, notes, message counts and unanswered openers to `path` via a temp file, so a crash cannot leave a half-written file."""
     state = {
         "history": {str(chat): list(lines) for chat, lines in history.chats.items()},
         "buffer": {str(chat): list(lines) for chat, lines in history.buffers.items()},
         "members": {str(chat): names for chat, names in members.items()},
         "notes": {str(chat): by_bot for chat, by_bot in (notes or {}).items()},
         "counts": {str(chat): n for chat, n in (counts or {}).items()},
+        "waiting_openers": {str(chat): [w.at.isoformat(), w.poll_id] for chat, w in (waiting or {}).items()},
     }
     tmp = Path(f"{path}.tmp")
     tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, path)
 
 
-def load_state(path, history, members, notes=None, counts=None):
-    """Fill `history`, `members`, `notes` and `counts` from `path`. A missing or broken file leaves them empty."""
+def load_state(path, history, members, notes=None, counts=None, waiting=None):
+    """Fill `history`, `members`, `notes`, `counts` and `waiting` from `path`. A missing or broken file leaves them empty."""
     try:
         state = json.loads(Path(path).read_text(encoding="utf-8"))
         loaded_history = {
@@ -100,6 +110,10 @@ def load_state(path, history, members, notes=None, counts=None):
             for chat, by_bot in state.get("notes", {}).items()
         }
         loaded_counts = {int(chat): int(n) for chat, n in state.get("counts", {}).items()}
+        loaded_waiting = {
+            int(chat): Waiting(datetime.fromisoformat(at), None if poll_id is None else str(poll_id))
+            for chat, (at, poll_id) in state.get("waiting_openers", {}).items()
+        }
     except FileNotFoundError:
         log.warning("No %s yet: starting with empty history", Path(path).name)
         return
@@ -113,6 +127,8 @@ def load_state(path, history, members, notes=None, counts=None):
         notes.update(loaded_notes)
     if counts is not None:
         counts.update(loaded_counts)
+    if waiting is not None:
+        waiting.update(loaded_waiting)
 
 
 def members_line(names):
