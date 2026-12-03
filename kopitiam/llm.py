@@ -69,6 +69,8 @@ REPEAT_REMINDER = (
     "Do not repeat a goodnight or rest line, tease, question or phrase already used in the chat above; "
     "answer a real question before teasing."
 )
+# Added to the reminder for normal replies. A request with its own instruction (debate, /ask, news) has its own length.
+LENGTH_RULE = "Keep it to about 25 words at most; one sentence is fine."
 
 
 class LlmMixin:
@@ -89,6 +91,7 @@ class LlmMixin:
         return f"Background (do not mention unless it fits): today for you: {event}\n" if event else ""
 
     def generate(self, bot, chat_id, instruction=None):
+        reminder = REPEAT_REMINDER if instruction else f"{REPEAT_REMINDER} {LENGTH_RULE}"
         prompt = (
             "Group chat so far (newest last):\n"
             f"{self.history.render(chat_id)}\n\n"
@@ -96,7 +99,7 @@ class LlmMixin:
             f"{notes_line(self.notes.get(chat_id, {}).get(bot.id, []))}"
             f"{self.event_line(bot)}"
             f"{now_line(self.now())}\n"
-            f"{REPEAT_REMINDER}\n"
+            f"{reminder}\n"
             f"Write {bot.name}'s next message. {instruction + ' ' if instruction else ''}Reply with the message text only."
         )
         text = self.complete(bot.model, self.system_prompt(bot), prompt)

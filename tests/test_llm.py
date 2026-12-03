@@ -1,10 +1,18 @@
 """Tests for kopitiam: llm. No network."""
 
-import pytest
-from kopitiam.routing import reply_reason
+import re
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+
 import httpx
-from kopitiam.llm import NetworkError, pick_provider, with_retries
-from helpers import K, A, L
+import pytest
+
+from kopitiam.ask import ask_instruction
+from kopitiam.debate import turn_instruction
+from kopitiam.llm import LENGTH_RULE, REPEAT_REMINDER, NetworkError, pick_provider, with_retries
+from kopitiam.routing import opener_instruction, reply_reason
+from helpers import K, A, L, make_relay
 
 
 # --- provider choice ---
@@ -100,3 +108,29 @@ def test_claude_client_has_no_sdk_retries(monkeypatch, tmp_path):
                     history_size=30, daily_call_cap=100, user_msgs_per_min=100)
     Relay({"settings": settings}, [K, A, L], "claude", "key", tmp_path / "state.json")
     assert built[0]["max_retries"] == 0
+
+
+# --- word limit ---
+
+
+def test_normal_reply_has_the_word_limit_and_an_instructed_one_does_not(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {})
+    seen = []
+    relay.complete = lambda model, system, prompt: seen.append(prompt) or "hi"
+    bot = SimpleNamespace(id="auntie", name="Auntie", model="m", persona="p", text_emojis=())
+    relay.generate(bot, -1)
+    relay.generate(bot, -1, turn_instruction("kopi", "yes", 1, first=True))
+    relay.generate(bot, -1, ask_instruction("a fact"))
+    assert seen[0].splitlines()[-2] == f"{REPEAT_REMINDER} {LENGTH_RULE}"
+    assert all(LENGTH_RULE not in prompt and REPEAT_REMINDER in prompt for prompt in seen[1:])
+
+
+def test_opener_instruction_has_the_word_limit():
+    assert LENGTH_RULE in opener_instruction(datetime(2026, 11, 26, 12, 0))
+
+
+def test_persona_files_give_no_line_counts_that_disagree_with_the_word_limit():
+    personas = Path(__file__).resolve().parent.parent / "personas"
+    assert "25 words" in (personas / "_shared.md").read_text(encoding="utf-8")
+    for path in personas.glob("*.md"):
+        assert not re.search(r"\b(1|2|one|two|three)\b[^.\n]*\blines\b", path.read_text(encoding="utf-8"), re.IGNORECASE), path.name

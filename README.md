@@ -27,6 +27,8 @@ The first rule that fits decides, so a message gets one clear set of answerers:
 3. A Telegram reply to a character: only that character.
 4. Otherwise with a 10% chance (`jump_in_chance`) one random character jumps in, never the same one twice in a row.
 
+A normal reply or an opener is asked to stay at about 25 words at most (one sentence is fine); debate lines, the `/ask` answer, `/news` gossip and memory notes have their own limits.
+
 A character's reply that names another character lets that one answer, once (`max_chain = 1`); nobody answers the same human message twice. Characters call each other by name, never by `@handle`. Openers take turns between the three.
 
 Known edge case: if a Telegram reply to a character reaches the relay only in a late copy of the message, after a random jump-in has already answered, two characters can answer that one message. This is accepted.

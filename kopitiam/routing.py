@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, time as dtime, timedelta
 
 from .characters import part_of_day
+from .llm import LENGTH_RULE
 
 log = logging.getLogger("kopitiam")
 
@@ -156,7 +157,7 @@ def opener_instruction(now):
         fit = "It is afternoon: a tea-time or after-lunch chat fits."
     else:
         fit = "It is evening: dinner or end-of-day chat fits."
-    return f"The chat has been quiet; start a conversation. {fit} Speak to the whole group, not to one person."
+    return f"The chat has been quiet; start a conversation. {fit} Speak to the whole group, not to one person. {LENGTH_RULE}"
 
 
 def message_key(msg):

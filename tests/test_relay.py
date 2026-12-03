@@ -346,13 +346,13 @@ def test_instruction_reaches_the_prompt(monkeypatch):
 
 
 def test_repeat_reminder_sits_just_before_the_final_instruction(monkeypatch):
-    from kopitiam.llm import REPEAT_REMINDER
+    from kopitiam.llm import LENGTH_RULE, REPEAT_REMINDER
     relay, _ = make_relay(monkeypatch, {})
     seen = []
     relay.complete = lambda model, system, prompt: seen.append(prompt) or "hi"
     relay.generate(SimpleNamespace(id="auntie", name="Auntie", model="m", persona="p", text_emojis=()), -1)
     lines = seen[0].splitlines()
-    assert lines[-2] == REPEAT_REMINDER
+    assert lines[-2] == f"{REPEAT_REMINDER} {LENGTH_RULE}"
     assert lines[-1].startswith("Write Auntie's next message.")
 
 
