@@ -425,3 +425,8 @@ def test_a_vote_on_an_old_poll_is_activity_but_does_not_answer_a_newer_opener(mo
     relay.last_activity[-1] = relay.now() - timedelta(hours=1)
     relay.handle_update(vote("p1"))
     assert relay.waiting_openers[-1].poll_id == "p2" and relay.last_activity[-1] == relay.now()
+
+
+def test_opener_instruction_forbids_private_or_upsetting_things():
+    instruction = opener_instruction(datetime(2026, 11, 26, 12, 0))
+    assert "Never raise anything private or upsetting about a friend (break-up, job, health, family)." in instruction

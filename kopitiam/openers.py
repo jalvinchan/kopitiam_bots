@@ -63,7 +63,8 @@ def should_open(now, last_activity, quiet_hours, active_hours, opened_today, max
 # The notes about the friends are already in every request.
 FRIENDS_HINT = (
     "Better still, if you remember something about a friend (a plan, an interest, something coming up), "
-    "pick that up instead, in a friendly way. Never reuse a tease or remark about them."
+    "pick that up instead, in a friendly way. Never reuse a tease or remark about them. "
+    "Never raise anything private or upsetting about a friend (break-up, job, health, family)."
 )
 
 
