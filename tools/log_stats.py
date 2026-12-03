@@ -155,7 +155,7 @@ def main(paths):
     lines = []
     for path in paths:
         with open(path, encoding="utf-8", errors="replace") as f:
-            lines += f.read().splitlines()
+            lines += f.read().split("\n")  # not splitlines(): a name with U+2028 would forge a log line
     sys.stdout.write(report(collect(lines)))
 
 

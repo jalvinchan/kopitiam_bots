@@ -65,3 +65,11 @@ def test_lines_from_several_files_are_read_in_time_order(tmp_path, capsys):
 
 def test_an_empty_log_gives_a_report():
     assert "No chat lines." in report(collect([]))
+
+
+def test_a_line_separator_in_a_name_cannot_forge_a_log_line(tmp_path, capsys):
+    name = "Zed\u2028" + log_line("09:00:00", "Reply decision:(WORD)")
+    path = tmp_path / "kopitiam.log"
+    path.write_text(log_line("09:00:00", f"{CHAT} | {name}: 'hi'") + "\n", encoding="utf-8")
+    main([str(path)])
+    assert "WORD" not in capsys.readouterr().out
