@@ -157,3 +157,8 @@ def test_sim_picker_tap_and_own_topic(monkeypatch):
     assert "(tap 4) ✍️ My own topic" in text and "Ben is giving a topic…" in text and "reply box opens" in text
     assert "Topic: teh vs kopi (picked by Ben)" in text and "auntie closed" in text
     assert "(no button 9 to tap)" in text
+
+
+def test_every_sim_user_is_still_in_the_group_so_polls_work():
+    api = FakeTelegram(BOTS[0], Board(io.StringIO()))
+    assert api.call("getChatMember", chat_id=SIM_CHAT_ID, user_id=424242)["status"] == "member"  # a name typed by hand
