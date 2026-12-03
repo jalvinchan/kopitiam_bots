@@ -177,7 +177,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, SignsMix
                 self.boss_names[sender["id"]] = sender["first_name"]
             name = sender.get("first_name") or sender.get("username") or "Someone"
             record["name"] = name
-            self.note_human_activity(chat_id)
+            self.note_human_activity(chat_id, self.message_time(msg))
             self.members.setdefault(chat_id, {})[str(sender.get("id"))] = name
             record["line"] = self.history.add(chat_id, reply_label(name, quoted, self.bots), msg["text"], self.message_time(msg))
             self.counts[chat_id] = self.counts.get(chat_id, 0) + 1

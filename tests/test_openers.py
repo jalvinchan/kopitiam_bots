@@ -121,6 +121,12 @@ def test_a_bots_message_without_text_is_not_activity(monkeypatch):
 # --- no new opener while the last one has no answer ---
 
 
+def text_update(at):
+    update = human_update(1)
+    update["message"]["date"] = int(at.timestamp())
+    return update
+
+
 def quiet_hours_later(relay, now):
     now[0] += timedelta(hours=4)
     relay.maybe_open(-1)
@@ -133,7 +139,7 @@ def test_no_new_opener_until_a_friend_says_something(monkeypatch, caplog):
     relay.maybe_open(-1)
     quiet_hours_later(relay, now)
     assert len(spoken) == 1
-    relay.handle_update(human_update(1))
+    relay.handle_update(text_update(relay.now()))
     assert "Chat -1 | opener answered" in caplog.messages
     spoken.clear()
     quiet_hours_later(relay, now)
@@ -368,3 +374,11 @@ def test_the_opener_is_text_when_under_two_friends_are_confirmed(monkeypatch, go
     member_answers(relay, {0: "member", 1: gone})
     relay.maybe_open(-1)
     assert polls == [] and len(spoken) == 1
+
+
+def test_a_text_sent_before_the_opener_does_not_answer_it(monkeypatch):
+    now = [datetime(2026, 11, 26, 9, 0)]
+    relay, _ = opener_relay(monkeypatch, now)
+    relay.maybe_open(-1)
+    relay.handle_update(text_update(relay.now() - timedelta(minutes=1)))  # delivered late
+    assert -1 in relay.waiting_openers
