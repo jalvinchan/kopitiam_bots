@@ -26,14 +26,13 @@ from .routing import (
     Budget, ClosedNotices, DailyCounter, message_key,
     decide_responders, is_command, pick_reaction, reply_reason, run_chain,
 )
+from .signs import SignsMixin
 from .state import History, MemoryMixin, load_state, save_state
 
 log = logging.getLogger("kopitiam")
 
-SLEEP_EMOJI = "😴"  # reaction in place of a closed line when one was said recently
 
-
-class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, MenuMixin, LlmMixin, MemoryMixin, PollMixin):
+class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, SignsMixin, MenuMixin, LlmMixin, MemoryMixin, PollMixin):
     def __init__(self, config, bots, provider, api_key, state_path=STATE_PATH):
         s = config["settings"]
         self.allowed = set(s["allowed_chat_ids"])
@@ -235,37 +234,6 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, MenuMixi
                     record["reactions"].append(reaction)
                     self.try_react(record, chat_id)
 
-    def limited_addressee(self, text, reply_to):
-        """The character a dropped message was for: the owner of its command, or who it names or replies to. Else None."""
-        usernames = [b.username for b in self.bots]
-        if parse_ask(text, self.bots) is not None or (self.news_feeds and parse_news(text, usernames) is not None):
-            return self.kaypoh
-        if self.debate_on and parse_debate(text, usernames) is not None:
-            return self.auntie
-        bots = decide_responders(text, reply_to, self.bots, 0.0, self.rng, self.group_aliases).bots
-        return bots[0] if bots else None
-
-    def react_rate_limited(self, record, chat_id, user_id, text, reply_to):
-        """A message over the per-user rate limit gets a sign from the character it was for, never silence."""
-        record["limited"] = True
-        record["limit_user"] = user_id
-        bot = self.limited_addressee(text, reply_to)
-        if bot is None:
-            return  # a late copy may show a reply to a character
-        record["direct"] = {bot.name}
-        self.show_limited(record, chat_id, bot)
-
-    def show_limited(self, record, chat_id, bot):
-        """The sign for a dropped message. The closed sign wins when the daily cap is reached. Else the character
-        says its rate-limit line once per user per window, and after that reacts with its fixed emoji."""
-        if self.budget.is_closed(chat_id):
-            self.show_closed(record, chat_id, [bot])
-        elif self.limit_notes.due((chat_id, record["limit_user"]), bot.id, self.now()):
-            self.say_fixed(bot, chat_id, bot.rate_limit_line)
-        else:
-            record["reactions"].append((bot, bot.reaction_emojis[0]))
-            self.try_react(record, chat_id)
-
     def boss_name(self, chat_id):
         """First name of the /ask boss for fixed lines: seen in their messages, else asked once from Telegram
         (getChatMember through Kaypoh's bot) and cached, else "boss"."""
@@ -281,33 +249,6 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, MenuMixi
             if user_id in self.boss_names:
                 return self.boss_names[user_id]
         return "boss"
-
-    def show_closed(self, record, chat_id, bots):
-        """The daily cap is reached: each addressed character says its closed line at most once per 30 minutes,
-        and reacts with 😴 in between. Neither costs an LLM call."""
-        for bot in bots:
-            if self.closed_notes.due(chat_id, bot.id, self.now()):
-                self.say_fixed(bot, chat_id, bot.closed_line)
-            else:
-                record["reactions"].append((bot, SLEEP_EMOJI))
-        self.try_react(record, chat_id)
-
-    def try_react(self, record, chat_id):
-        """Send the pending reactions, each through its bot's own copy of the message (each bot has its own message ids)."""
-        waiting = []
-        for bot, emoji in record["reactions"]:
-            message_id = record["ids"].get(bot.id)
-            if message_id is None:
-                waiting.append((bot, emoji))  # that bot's poller has not seen the message yet; a late copy tries again
-                continue
-            log.info("Chat %s | %s reacts %s", chat_id, bot.name, emoji)
-            try:
-                self.api[bot.id].call(
-                    "setMessageReaction", chat_id=chat_id, message_id=message_id, reaction=[{"type": "emoji", "emoji": emoji}]
-                )
-            except Exception as e:
-                log.warning("%s reaction error: %s", bot.name, type(e).__name__)
-        record["reactions"] = waiting
 
     def handle_late_copy(self, record, quoted, reply_to, chat_id, msg=None, poller=None):
         """A later poller's copy of a handled message may carry the reply info the first copy lacked."""
