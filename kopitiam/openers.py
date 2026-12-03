@@ -10,9 +10,14 @@ from .routing import run_chain
 log = logging.getLogger("kopitiam")
 
 
+LATEST_END = dtime(23, 59)
+
+
 def parse_active_hours(text):
-    """'08:00-23:00' -> (time(8, 0), time(23, 0))."""
+    """'08:00-23:00' -> (time(8, 0), time(23, 0)). A window stays inside one day and ends at 23:59 at the latest."""
     start, end = (dtime.fromisoformat(part.strip()) for part in text.split("-"))
+    if not start < end <= LATEST_END:
+        raise ValueError(f"opener hours must be 'HH:MM-HH:MM', start before end, end 23:59 at the latest: {text!r}")
     return start, end
 
 
@@ -60,7 +65,7 @@ class OpenerMixin:
             if chat_id in self.waiting_openers:  # nobody answered the last opener: wait for a friend
                 return
             if not should_open(
-                now, self.last_activity[chat_id], self.quiet_hours, self.active_hours,
+                now, self.last_activity[chat_id], self.quiet_hours, self.group_hours.get(chat_id, self.active_hours),
                 self.opener_counts.get(chat_id), self.openers_per_day,
             ) or self.budget.remaining(chat_id) < 1:
                 return

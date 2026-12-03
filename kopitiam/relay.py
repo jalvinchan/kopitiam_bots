@@ -44,6 +44,9 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, MenuMixi
         self.quiet_hours = s.get("quiet_hours", 3)
         self.active_hours = parse_active_hours(s.get("active_hours", "08:00-23:00"))
         self.openers_per_day = s.get("openers_per_day", 3)
+        self.group_hours = {  # chat id -> opener window of a group that does not use active_hours
+            int(chat): parse_active_hours(hours) for chat, hours in s.get("group_active_hours", {}).items()
+        }
         self.debate_on = s.get("debate", True)
         self.debating = set()  # chat ids with a debate running
         self.last_topic = {}  # chat id -> topic of the last debate

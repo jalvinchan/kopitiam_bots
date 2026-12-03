@@ -161,7 +161,16 @@ Emoji inside a message: each character has a `text_emojis` list in `config.toml`
 
 ### Characters start chats
 
-`openers = true`, `quiet_hours = 3`, `active_hours = "08:00-23:00"` (local time), `openers_per_day = 3` (per group). A timer checks every minute. Any message from a friend counts as activity, also a photo, sticker or voice note (the bots do not answer or store those). When a group has been quiet for `quiet_hours` and local time is inside `active_hours`, one character (the three take turns) posts an opener that fits the time of day (morning, lunch, Friday night...). Bot-to-bot chains work as usual. An opener that no friend answered stops further openers in that group: the next one waits until a friend sends anything there. The daily counts and the unanswered state reset on restart.
+`openers = true`, `quiet_hours = 3`, `active_hours = "08:00-23:00"` (local time), `openers_per_day = 3` (per group), `group_active_hours = {}`. A timer checks every minute. Any message from a friend counts as activity, also a photo, sticker or voice note (the bots do not answer or store those). When a group has been quiet for `quiet_hours` and local time is inside `active_hours`, one character (the three take turns) posts an opener that fits the time of day (morning, lunch, Friday night...). Bot-to-bot chains work as usual. An opener that no friend answered stops further openers in that group: the next one waits until a friend sends anything there. The daily counts and the unanswered state reset on restart.
+
+To give a group other hours, add its chat id to `group_active_hours` in `config.local.toml`, after your other `[settings]` lines:
+
+```toml
+[settings.group_active_hours]
+"-1001234567890" = "20:00-23:59"
+```
+
+A group not listed uses `active_hours`. A window stays inside one day: the start is before the end, and the end is 23:59 at the latest, so openers never go out after midnight. A bad window stops the relay at start-up with an error.
 
 ### Long-term memory of friends
 

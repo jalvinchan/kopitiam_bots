@@ -1,5 +1,10 @@
 """Tests for kopitiam: config. No network."""
 
+import tomllib
+from pathlib import Path
+
+from kopitiam.config import merge_config
+
 def test_merge_config_tables_merge_lists_and_scalars_replace():
     from kopitiam.config import merge_config
     base = {"settings": {"a": 1, "b": [1, 2], "c": "x"}, "other": 5}
@@ -29,3 +34,10 @@ def test_load_config_local_overrides_nested_value(tmp_path, caplog):
         config = load_config(tmp_path / "config.toml", tmp_path / "config.local.toml")
     assert config == {"settings": {"reactions": False, "ids": [7, 8], "keep": 3}}
     assert "config.toml, config.local.toml" in caplog.text and "7" not in caplog.text
+
+
+def test_local_group_hours_merge_into_the_empty_default():
+    default = tomllib.loads((Path(__file__).resolve().parent.parent / "config.toml").read_text(encoding="utf-8"))
+    local = tomllib.loads('[settings.group_active_hours]\n"-1000000000001" = "17:00-23:59"\n')
+    assert default["settings"]["group_active_hours"] == {}
+    assert merge_config(default, local)["settings"]["group_active_hours"] == {"-1000000000001": "17:00-23:59"}

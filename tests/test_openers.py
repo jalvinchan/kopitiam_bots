@@ -158,3 +158,33 @@ def test_a_failed_opener_does_not_wait_for_an_answer(monkeypatch):
     relay.maybe_open(-1)
     quiet_hours_later(relay, now)
     assert len(tries) == 2 and relay.waiting_openers == {}
+
+
+# --- opener hours per group ---
+
+
+@pytest.mark.parametrize("window", ["22:00-01:00", "08:00-24:00", "08:00-23:59:30", "10:00-10:00"])
+def test_opener_hours_stay_inside_one_day_and_end_by_2359(window):
+    with pytest.raises(ValueError):
+        parse_active_hours(window)
+
+
+def test_latest_opener_hours_are_accepted():
+    assert parse_active_hours("22:00-23:59")[1].minute == 59
+
+
+def test_a_group_with_its_own_hours_does_not_use_the_default(monkeypatch):
+    now = [datetime(2026, 11, 26, 12, 0)]
+    relay, spoken = opener_relay(monkeypatch, now, group_active_hours={"-1": "21:00-23:59"})
+    relay.maybe_open(-1)
+    assert spoken == []
+    now[0] = now[0].replace(hour=23, minute=30)  # outside the default 08:00-23:00
+    relay.maybe_open(-1)
+    assert spoken
+
+
+def test_a_group_without_its_own_hours_uses_the_default(monkeypatch):
+    now = [datetime(2026, 11, 26, 23, 30)]
+    relay, spoken = opener_relay(monkeypatch, now, group_active_hours={"-2": "21:00-23:59"})
+    relay.maybe_open(-1)
+    assert spoken == []
