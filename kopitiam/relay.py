@@ -24,7 +24,7 @@ from .picker_relay import PickerMixin, load_topics
 from .polling import PollMixin
 from .routing import (
     Budget, ClosedNotices, DailyCounter, message_key,
-    decide_responders, is_command, pick_reaction, reply_reason, run_chain,
+    decide_responders, is_command, pick_reaction, reply_reason, run_chain, tiny_reply_target,
 )
 from .signs import SignsMixin
 from .state import History, MemoryMixin, load_state, save_state
@@ -39,6 +39,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, SignsMix
         self.chance = s["jump_in_chance"]
         self.max_chain = s["max_chain"]
         self.group_aliases = tuple(s.get("group_aliases", []))
+        self.tiny_replies = tuple(s.get("tiny_replies", []))
         self.openers_on = s.get("openers", True)
         self.quiet_hours = s.get("quiet_hours", 3)
         self.active_hours = parse_active_hours(s.get("active_hours", "08:00-23:00"))
@@ -209,6 +210,12 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, SignsMix
             if self.reply_as_typed(chat_id, sender, name, quoted, msg["text"]):
                 self.maybe_update_notes(chat_id)
                 return
+            tiny_for = tiny_reply_target(msg["text"], reply_to, self.bots, self.tiny_replies)
+            if tiny_for:
+                record["kind"] = "tiny"
+                self.react_to_tiny(record, chat_id, tiny_for)
+                self.maybe_update_notes(chat_id)
+                return
             closed = self.budget.is_closed(chat_id)
             decision = decide_responders(
                 msg["text"], reply_to, self.bots, 0.0 if closed else self.chance, self.rng, self.group_aliases,
@@ -279,6 +286,9 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, SignsMix
         bot = next((b for b in self.bots if b.bot_id == reply_to), None)
         if bot is None or bot.name in record["direct"] or record["kind"] not in ("none", "jump"):
             return  # a message that named someone, or said "yall", was already decided
+        if msg and tiny_reply_target(msg["text"], reply_to, self.bots, self.tiny_replies):
+            self.react_to_tiny(record, chat_id, bot)
+            return
         record["direct"].add(bot.name)
         log.info("Reply decision: %s replies (late copy shows reply to it)", bot.name)
         if self.budget.is_closed(chat_id):

@@ -4,7 +4,7 @@ import random
 import pytest
 from types import SimpleNamespace
 from datetime import datetime, timedelta
-from kopitiam.routing import pick_reaction
+from kopitiam.routing import is_tiny, pick_reaction
 from helpers import K, A, L, BOTS, FixedRng, make_relay, debate_relay, debate_update
 
 
@@ -306,3 +306,60 @@ def test_every_command_gets_a_line_after_the_daily_cap(monkeypatch):
         ("Kaypoh", "Ask what? Reply here 👇"),  # a bare /ask still opens the box
         ("Auntie", "Debate what? Pick one, or tap ✍️ for your own 👇"),  # a bare command still shows the picker
     ]
+
+
+# --- a tiny reply to a character gets an emoji, not a reply ---
+
+
+TINY = ["ok", "lol", "haha"]
+
+
+@pytest.mark.parametrize("text, tiny", [
+    ("ok", True), ("OK!", True), (" lol ", True), ("haha~", True), ("\U0001F602", True), ("\U0001F602 \U0001F602", True),
+    ("\u2764\ufe0f", True), ("\U0001F468\u200d\U0001F373", True),
+    ("ok?", False), ("ok lah", False), ("lol \U0001F602", False), ("okay", False), ("?", False), ("...", False), ("", False),
+])
+def test_is_tiny(text, tiny):
+    assert is_tiny(text, TINY) is tiny
+
+
+def test_empty_list_switches_tiny_replies_off():
+    assert not is_tiny("ok", []) and not is_tiny("\U0001F602", [])
+
+
+def tiny_relay(monkeypatch, **extra):
+    relay, calls = debate_relay(monkeypatch, **{"tiny_replies": TINY, "reactions": False, **extra})
+    relay.generate = lambda *a, **k: pytest.fail("no LLM call for a tiny reply")
+    return relay, calls
+
+
+@pytest.mark.parametrize("extra", [{}, {"daily_call_cap": 0}])
+def test_tiny_reply_gets_one_reaction_from_that_character(monkeypatch, extra):
+    relay, calls = tiny_relay(monkeypatch, jump_in_chance=1.0, **extra)
+    say(relay, 1, "lol", reply_to=L)  # every poller's copy shows the reply
+    only_reaction(calls, "Ah Lian", L.reaction_emojis[0])
+    assert calls[0][2]["message_id"] == 100 + L.bot_id
+    assert "lol" in relay.history.render(-1)
+
+
+def test_tiny_reply_seen_only_in_a_late_copy_gets_a_reaction_not_a_reply(monkeypatch):
+    relay, calls = tiny_relay(monkeypatch)
+    msg = debate_update(1, "haha")["message"]
+    relay.handle_update({"message": dict(msg, message_id=101)}, A)  # no reply info
+    assert calls == []
+    quoted = dict(msg, message_id=102, reply_to_message={"from": {"id": K.bot_id}, "text": "hi"})
+    relay.handle_update({"message": quoted}, K)
+    relay.handle_update({"message": dict(quoted, message_id=103)}, L)
+    only_reaction(calls, "Kaypoh", "\U0001F440")
+
+
+def test_tiny_text_that_is_not_a_reply_is_ordinary_chat(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": "k", "Auntie": "a", "Ah Lian": "l"}, tiny_replies=TINY, jump_in_chance=1.0)
+    relay.handle_update(debate_update(1, "ok"), K)
+    assert len(sent) == 1
+
+
+def test_longer_reply_to_a_character_still_gets_a_reply(monkeypatch):
+    relay, sent = make_relay(monkeypatch, {"Kaypoh": "k", "Auntie": "a", "Ah Lian": "l"}, tiny_replies=TINY)
+    say(relay, 1, "ok but why", reply_to=L)
+    assert sent == ["Ah Lian"]

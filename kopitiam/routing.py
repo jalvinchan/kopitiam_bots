@@ -5,6 +5,8 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from .characters import EMOJI
+
 log = logging.getLogger("kopitiam")
 
 
@@ -25,6 +27,23 @@ def is_named(text, bot):
 def is_command(text):
     """True for a '/command' message, with or without '@botname' ('/ask hi', '/news@kaypoh_bot')."""
     return re.match(r"/\w+(@\w+)?(\s|$)", text.strip()) is not None
+
+
+def is_tiny(text, tiny_words):
+    """True for a message with nothing to answer: only emoji, or one of `tiny_words` (any case; ".", "!" or "~"
+    at the end is ignored). An empty list switches this off, for emoji too."""
+    if not tiny_words:
+        return False
+    if EMOJI.search(text) and not EMOJI.sub("", text).strip(" \u200d\ufe0f"):  # the last two join emoji together
+        return True
+    return text.strip().rstrip(".!~ ").casefold() in {w.casefold() for w in tiny_words}
+
+
+def tiny_reply_target(text, reply_to_bot_id, bots, tiny_words):
+    """The character a tiny Telegram reply is for (it reacts with an emoji instead of replying), or None."""
+    if reply_to_bot_id is None or not is_tiny(text, tiny_words):
+        return None
+    return next((b for b in bots if b.bot_id == reply_to_bot_id and b.reaction_emojis), None)
 
 
 def has_word(text, words):

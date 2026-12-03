@@ -24,7 +24,7 @@ The first rule that fits decides, so a message gets one clear set of answerers:
 
 1. The message names one or more characters (`@handle` or a name from `aliases` in `config.toml`, case-insensitive, whole word): only those answer, in the order named. A word like "all" in the same sentence does not add anyone.
 2. A word from `group_aliases` (default `all`, `yall`, also `y'all`) and no names: all three answer, in random order.
-3. A Telegram reply to a character: only that character.
+3. A Telegram reply to a character: only that character. A tiny one (only emoji, or one of `tiny_replies` in `config.toml`, such as "ok", "lol", "haha"; case and a final ".", "!" or "~" do not matter) gets one emoji reaction from that character instead of a reply: no LLM call, also with `reactions = false` and at the daily cap. `tiny_replies = []` switches this off.
 4. Otherwise with a 10% chance (`jump_in_chance`) one random character jumps in, never the same one twice in a row.
 
 A normal reply or an opener is asked to stay at about 25 words at most (one sentence is fine); debate lines, the `/ask` answer, `/news` gossip and memory notes have their own limits.
@@ -46,7 +46,7 @@ Known edge case: if a Telegram reply to a character reaches the relay only in a 
 
 ## Limits
 
-- `daily_call_cap` (default 300 LLM calls a day for each group chat). When a group hits its cap, every command gets its owner's `closed_line` (Kaypoh for `/news` and `/ask`, Auntie for `/debate`). A message that names a character, replies to one, or says "yall" (Auntie answers) gets that character's `closed_line` at most once per 30 minutes per chat, and a 😴 reaction in between. Openers, jump-ins and random reactions stop. Fixed lines and reactions cost no call. Other groups are not affected. A failed LLM call on a direct message or command gives that character's `failed_line`. A network error (connection dropped or timed out) is different: the call is tried again twice (after 1 s and 3 s, and only within 30 s of the first try); if it still fails, nothing is posted and the log has a warning. `/ask` is the exception on purpose: the owner typed a command, so a network error there still gets Kaypoh's failed line.
+- `daily_call_cap` (default 300 LLM calls a day for each group chat). When a group hits its cap, every command gets its owner's `closed_line` (Kaypoh for `/news` and `/ask`, Auntie for `/debate`). A message that names a character, replies to one (a tiny reply still gets its emoji), or says "yall" (Auntie answers) gets that character's `closed_line` at most once per 30 minutes per chat, and a 😴 reaction in between. Openers, jump-ins and random reactions stop. Fixed lines and reactions cost no call. Other groups are not affected. A failed LLM call on a direct message or command gives that character's `failed_line`. A network error (connection dropped or timed out) is different: the call is tried again twice (after 1 s and 3 s, and only within 30 s of the first try); if it still fails, nothing is posted and the log has a warning. `/ask` is the exception on purpose: the owner typed a command, so a network error there still gets Kaypoh's failed line.
 - `user_msgs_per_min` (default 10 per person). Extra messages are ignored.
 
 ## Change or add characters

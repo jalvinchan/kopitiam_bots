@@ -56,6 +56,14 @@ class SignsMixin:
                 record["reactions"].append((bot, SLEEP_EMOJI))
         self.try_react(record, chat_id)
 
+    def react_to_tiny(self, record, chat_id, bot):
+        """One emoji reaction in place of an LLM reply to a tiny reply. The `reactions` switch does not apply:
+        this replaces a reply."""
+        record["direct"].add(bot.name)
+        log.info("Reply decision: %s reacts (tiny reply)", bot.name)
+        record["reactions"].append((bot, self.rng.choice(bot.reaction_emojis)))
+        self.try_react(record, chat_id)
+
     def try_react(self, record, chat_id):
         """Send the pending reactions, each through its bot's own copy of the message (each bot has its own message ids)."""
         waiting = []
