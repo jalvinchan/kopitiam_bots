@@ -105,6 +105,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, MenuMixi
         self.next_opener = {}  # chat id -> index of the character who opens next (they take turns)
         self.warned = set()
         self.opener_counts = DailyCounter(self.now)
+        self.waiting_openers = {}  # chat id -> when an opener no friend has answered yet was posted
         self.ask_counts = DailyCounter(self.now)
         self.last_activity = {chat_id: self.now() for chat_id in self.allowed}  # last message in each group
         self.api = {}
@@ -140,7 +141,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, MenuMixi
             return
         if not msg.get("text"):  # a photo, sticker, voice note...: nothing to answer, but the group is not quiet
             with self.lock:
-                self.note_human_activity(chat_id)
+                self.note_human_activity(chat_id, self.message_time(msg))
             return
         with self.lock:
             key = message_key(msg)

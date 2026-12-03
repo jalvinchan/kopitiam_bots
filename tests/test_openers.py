@@ -6,7 +6,7 @@ import pytest
 
 from kopitiam.llm import LENGTH_RULE
 from kopitiam.openers import opener_instruction, parse_active_hours, should_open
-from helpers import make_relay
+from helpers import human_update, make_relay
 
 
 # --- characters start chats ---
@@ -61,6 +61,7 @@ def test_opener_posts_once_with_instruction_and_respects_daily_limit(monkeypatch
     assert len(spoken) == 1
     for _ in range(3):
         now[0] += timedelta(hours=4) if now[0].hour < 18 else timedelta(minutes=1)
+        relay.note_human_activity(-1)  # a friend answered
         relay.last_activity[-1] = relay.now() - timedelta(hours=4)
         relay.maybe_open(-1)
     assert len(spoken) == 2  # limit 2 per day
@@ -79,6 +80,7 @@ def test_openers_take_turns(monkeypatch):
     relay.active_hours = (datetime.min.time(), datetime.max.time())
     relay.openers_per_day = 99
     for _ in range(4):
+        relay.waiting_openers.clear()
         relay.last_activity[-1] = relay.now() - timedelta(hours=9)
         relay.maybe_open(-1)
     assert sent == ["Kaypoh", "Auntie", "Ah Lian", "Kaypoh"]
@@ -112,3 +114,47 @@ def test_a_bots_message_without_text_is_not_activity(monkeypatch):
     before = relay.last_activity[-1]
     relay.handle_update(media_update(relay.now(), is_bot=True))
     assert relay.last_activity[-1] == before
+
+
+# --- no new opener while the last one has no answer ---
+
+
+def quiet_hours_later(relay, now):
+    now[0] += timedelta(hours=4)
+    relay.maybe_open(-1)
+
+
+def test_no_new_opener_until_a_friend_says_something(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="kopitiam")
+    now = [datetime(2026, 11, 26, 9, 0)]
+    relay, spoken = opener_relay(monkeypatch, now)
+    relay.maybe_open(-1)
+    quiet_hours_later(relay, now)
+    assert len(spoken) == 1
+    relay.handle_update(human_update(1))
+    assert "Chat -1 | opener answered" in caplog.messages
+    spoken.clear()
+    quiet_hours_later(relay, now)
+    assert any(instruction for _, instruction in spoken)
+
+
+def test_only_a_message_sent_after_the_opener_answers_it(monkeypatch):
+    now = [datetime(2026, 11, 26, 9, 0)]
+    relay, spoken = opener_relay(monkeypatch, now)
+    relay.maybe_open(-1)
+    relay.handle_update(media_update(relay.now() - timedelta(minutes=1)))  # delivered late
+    quiet_hours_later(relay, now)
+    assert len(spoken) == 1
+    relay.handle_update(media_update(relay.now(), "sticker"))
+    quiet_hours_later(relay, now)
+    assert len(spoken) == 2
+
+
+def test_a_failed_opener_does_not_wait_for_an_answer(monkeypatch):
+    now = [datetime(2026, 11, 26, 9, 0)]
+    relay, _ = opener_relay(monkeypatch, now)
+    tries = []
+    monkeypatch.setattr(relay, "reply", lambda *a, **k: tries.append(1))
+    relay.maybe_open(-1)
+    quiet_hours_later(relay, now)
+    assert len(tries) == 2 and relay.waiting_openers == {}

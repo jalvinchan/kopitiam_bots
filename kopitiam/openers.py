@@ -45,13 +45,20 @@ def opener_instruction(now):
 class OpenerMixin:
     """Relay methods for openers. The relay's timer calls maybe_open every minute."""
 
-    def note_human_activity(self, chat_id):
-        """A friend did something in this group: it is not quiet."""
+    def note_human_activity(self, chat_id, sent_at=None):
+        """A friend did something in this group: it is not quiet, and an opener waiting there is answered.
+        `sent_at` (the Telegram send time; None = just now): a message sent before the opener does not answer it."""
         self.last_activity[chat_id] = self.now()
+        opened = self.waiting_openers.get(chat_id)
+        if opened and (sent_at is None or sent_at >= opened.replace(microsecond=0)):  # Telegram times are whole seconds
+            del self.waiting_openers[chat_id]
+            log.info("Chat %s | opener answered", chat_id)
 
     def maybe_open(self, chat_id):
         with self.lock:
             now = self.now()
+            if chat_id in self.waiting_openers:  # nobody answered the last opener: wait for a friend
+                return
             if not should_open(
                 now, self.last_activity[chat_id], self.quiet_hours, self.active_hours,
                 self.opener_counts.get(chat_id), self.openers_per_day,
@@ -64,4 +71,13 @@ class OpenerMixin:
             bot = self.bots[turn % len(self.bots)]
             log.info("Chat %s | %s starts a chat", chat_id, bot.name)
             instructions = [opener_instruction(now)]  # only the first speaker opens; chained replies are normal
-            run_chain([bot], self.bots, lambda b: self.reply(b, chat_id, instructions.pop() if instructions else None), self.max_chain)
+
+            def respond(speaker):
+                if not instructions:
+                    return self.reply(speaker, chat_id)
+                text = self.reply(speaker, chat_id, instructions.pop())
+                if text:
+                    self.waiting_openers[chat_id] = self.now()
+                return text
+
+            run_chain([bot], self.bots, respond, self.max_chain)

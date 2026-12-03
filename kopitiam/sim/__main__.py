@@ -25,7 +25,7 @@ HELP = f"""Type a line to speak as {DEFAULT_USER}. More:
   /menu                  the "/" command menu each bot shows
   !chance 0.5            jump-in chance now     !seed 1   repeatable random choices
   !cap 5                 daily call cap (try the closed line)
-  !open                  a character opens a chat now (ignores quiet hours)
+  !open                  a character opens a chat now (ignores quiet hours and unanswered openers)
   !wait                  wait for a running debate or /ask    !reset  clear state    !quit"""
 
 
@@ -111,6 +111,7 @@ class Sim:
         r.last_activity[SIM_CHAT_ID] = r.now() - timedelta(hours=r.quiet_hours + 1)
         r.active_hours = (dtime.min, dtime.max)
         r.openers_per_day = 10**6
+        r.waiting_openers.pop(SIM_CHAT_ID, None)
         r.maybe_open(SIM_CHAT_ID)
 
     def control(self, cmd):
