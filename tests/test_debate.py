@@ -269,3 +269,12 @@ def test_no_poll_when_the_verdict_call_fails(monkeypatch):
     relay.run_debate(-1, plan_for("kopi vs teh"))
     assert "sendPoll" not in [m for _, m, _ in calls]
     assert calls[-1][2]["text"] == "auntie failed"
+
+
+@pytest.mark.parametrize("verdict, logged", [("a draw", True), ("", False)])
+def test_debate_finished_is_logged_only_when_the_verdict_was_posted(monkeypatch, caplog, verdict, logged):
+    caplog.set_level("INFO", logger="kopitiam")
+    relay, _ = debate_relay(monkeypatch)
+    relay.complete = lambda model, system, prompt: verdict if "host and judge" in prompt else "ok"
+    relay.run_debate(-1, plan_for("kopi vs teh"))
+    assert ("Chat -1 | debate finished" in caplog.messages) is logged

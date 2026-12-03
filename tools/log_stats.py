@@ -1,52 +1,163 @@
-"""Counts-only stats from Kopitiam logs: no names, ids or message text in the output."""
-import re, sys, collections as C
-from datetime import datetime
+"""Counts-only stats from Kopitiam logs: no names, ids or message text in the output.
+
+Usage: python tools/log_stats.py <log file> [more log files, e.g. the rotated ones]
+"""
+
+import re
+import sys
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
 BOTS = {"Kaypoh", "Auntie", "Ah Lian"}
-LINE = re.compile(r"^(\d{4}-\d\d-\d\d) (\d\d):(\d\d):(\d\d),\d+ (.*)$")
+ANSWER_WINDOW = timedelta(minutes=30)  # an opener counts as answered when a friend does something within this time
+REPLY_WINDOW = timedelta(minutes=10)
+
+LINE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ (.*)$")
 CHAT = re.compile(r"^Chat (-?\d+) \| (.*)$")
-groups, days, hours = {}, C.Counter(), C.Counter()
-human = C.Counter(); botmsg = C.Counter(); per_bot = C.Counter(); senders = C.defaultdict(set)
-hlen, blen = [], []; events = C.Counter(); reasons = C.Counter()
-last_bot = {}; human_after_bot = 0; human_total = 0
-def g(cid): return groups.setdefault(cid, f"Group {len(groups)+1}")
-lines = []
-for p in sys.argv[1:]:
-    lines += open(p, errors="replace").read().splitlines()
-lines.sort()
-for ln in lines:
-    m = LINE.match(ln)
-    if not m: continue
-    day, hh, rest = m[1], int(m[2]), m[5]
-    ts = datetime.strptime(f"{m[1]} {m[2]}:{m[3]}:{m[4]}", "%Y-%m-%d %H:%M:%S")
-    if rest.startswith("Reply decision:"):
-        r = re.search(r"\((.*)\)$", rest); reasons[re.sub(r"\d+", "N", r[1]) if r else "?"] += 1; continue
-    c = CHAT.match(rest)
-    if not c: continue
-    grp, body = g(c[1]), c[2]
-    for key, pat in [("reaction", r" reacts "), ("bot starts a chat", r" starts a chat$"), ("poll", r" poll: "),
-                     ("debate", r"^debate starts"), ("debate picker tap", r"taps the debate picker"),
-                     ("/ask", r"^ask starts"), ("notes updated", r"updated its notes")]:
-        if re.search(pat, body): events[(grp, key)] += 1; break
-    else:
-        mm = re.match(r"^(.+?): (['\"])(.*)\2$", body)
-        if not mm: continue
-        name, text = mm[1], mm[3]
-        days[(grp, day)] += 1
-        if name in BOTS:
-            botmsg[grp] += 1; per_bot[(grp, name)] += 1; blen.append(len(text)); last_bot[grp] = ts
-        else:
-            human[grp] += 1; senders[grp].add(name); hlen.append(len(text)); hours[(grp, hh)] += 1
-            human_total += 1
-            if grp in last_bot and (ts - last_bot[grp]).total_seconds() < 600: human_after_bot += 1
-avg = lambda xs: round(sum(xs)/len(xs)) if xs else 0
-print("# Kopitiam log stats (counts only; group and person names removed)\n")
-print(f"Log span: {min(d for _, d in days)} to {max(d for _, d in days)}\n" if days else "No chat lines.\n")
-for grp in groups.values():
-    print(f"## {grp}\n- Human messages: {human[grp]} from {len(senders[grp])} different people")
-    print(f"- Bot messages: {botmsg[grp]} (" + ", ".join(f"{b} {per_bot[(grp,b)]}" for b in sorted(BOTS)) + ")")
-    print("- Events: " + (", ".join(f"{k} {v}" for (gg, k), v in sorted(events.items()) if gg == grp) or "none"))
-    print("- Messages per day: " + ", ".join(f"{d[5:]} {n}" for (gg, d), n in sorted(days.items()) if gg == grp))
-    print("- Human messages by hour: " + ", ".join(f"{h:02d}h {n}" for (gg, h), n in sorted(hours.items()) if gg == grp) + "\n")
-print(f"## All groups\n- Average length: human {avg(hlen)} chars, bot {avg(blen)} chars")
-print(f"- Human messages within 10 min after a bot message: {human_after_bot} of {human_total}")
-print("- Why bots replied (reason counts): " + ", ".join(f"{k} {v}" for k, v in reasons.most_common()))
+MESSAGE = re.compile(r"^(.+?): (['\"])(.*)\2$")
+NEWS = re.compile(r"/news(@\w+)?(\s|$)", re.IGNORECASE)
+# Lines the relay writes about itself. Anchored before the first ':', so a message that quotes one is not counted.
+EVENTS = [
+    ("reaction", re.compile(r"^[^:]+ reacts ")),
+    ("opener", re.compile(r"^[^:]+ starts a chat$")),
+    ("poll opener", re.compile(r"^[^:]+ starts a chat with a poll$")),
+    ("opener answered", re.compile(r"^opener answered$")),
+    ("poll opener voted", re.compile(r"^opener poll voted$")),
+    ("poll", re.compile(r"^[^:]+ poll: ")),
+    ("debate", re.compile(r"^debate starts")),
+    ("debate finished", re.compile(r"^debate finished$")),
+    ("debate picker tap", re.compile(r"^[^:]+ taps the debate picker")),
+    ("/ask", re.compile(r"^ask starts")),
+    ("notes updated", re.compile(r"^[^:]+ updated its notes")),
+]
+
+
+@dataclass
+class Group:
+    humans: set = field(default_factory=set)  # only counted, never printed
+    human: int = 0
+    bot: int = 0
+    per_bot: Counter = field(default_factory=Counter)
+    events: Counter = field(default_factory=Counter)
+    days: Counter = field(default_factory=Counter)
+    hours: Counter = field(default_factory=Counter)
+    openers: int = 0  # text and poll
+    openers_answered: int = 0
+    news: int = 0
+    last_bot: datetime = None
+    waiting_opener: datetime = None  # the last opener, while nothing has answered it
+
+    def answer_opener(self, when):
+        if self.waiting_opener and when - self.waiting_opener <= ANSWER_WINDOW:
+            self.openers_answered += 1
+        self.waiting_opener = None
+
+
+@dataclass
+class Totals:
+    groups: dict = field(default_factory=dict)  # chat id -> Group, in order of first appearance
+    reasons: Counter = field(default_factory=Counter)
+    human_lengths: list = field(default_factory=list)
+    bot_lengths: list = field(default_factory=list)
+    human_after_bot: int = 0
+
+
+def collect(lines):
+    """Totals from log lines in any order."""
+    totals = Totals()
+    for line in sorted(lines):
+        m = LINE.match(line)
+        if not m:
+            continue
+        when, rest = datetime.strptime(m[1], "%Y-%m-%d %H:%M:%S"), m[2]
+        if rest.startswith("Reply decision:"):
+            reason = re.search(r"\((.*)\)$", rest)
+            totals.reasons[re.sub(r"\d+", "N", reason[1]) if reason else "?"] += 1
+            continue
+        chat = CHAT.match(rest)
+        if chat:
+            count_chat_line(totals, totals.groups.setdefault(chat[1], Group()), when, chat[2])
+    return totals
+
+
+def count_chat_line(totals, group, when, body):
+    event = next((name for name, pattern in EVENTS if pattern.search(body)), None)
+    if event == "opener answered":
+        group.answer_opener(when)
+        return
+    if event:
+        group.events[event] += 1
+        if event in ("opener", "poll opener"):
+            group.openers += 1
+            group.waiting_opener = when
+        return
+    message = MESSAGE.match(body)
+    if not message:
+        return
+    name, text = message[1], message[3]
+    group.days[f"{when:%Y-%m-%d}"] += 1
+    if name in BOTS:
+        group.bot += 1
+        group.per_bot[name] += 1
+        group.last_bot = when
+        totals.bot_lengths.append(len(text))
+        return
+    group.human += 1
+    group.humans.add(name)
+    group.hours[when.hour] += 1
+    group.news += bool(NEWS.match(text))
+    group.answer_opener(when)
+    totals.human_lengths.append(len(text))
+    if group.last_bot and when - group.last_bot < REPLY_WINDOW:
+        totals.human_after_bot += 1
+
+
+def average(values):
+    return round(sum(values) / len(values)) if values else 0
+
+
+def group_report(number, group):
+    events = ", ".join(f"{name} {n}" for name, n in sorted(group.events.items())) or "none"
+    return [
+        f"## Group {number}",
+        f"- Human messages: {group.human} from {len(group.humans)} different people",
+        f"- Bot messages: {group.bot} (" + ", ".join(f"{b} {group.per_bot[b]}" for b in sorted(BOTS)) + ")",
+        f"- Events: {events}",
+        f"- Openers: {group.openers}, answered within 30 min: {group.openers_answered}",
+        f"- Poll openers: {group.events['poll opener']}, voted: {group.events['poll opener voted']}",
+        f"- /news uses: {group.news}",
+        f"- Debates: {group.events['debate']} started, {group.events['debate finished']} finished",
+        "- Messages per day: " + ", ".join(f"{d[5:]} {n}" for d, n in sorted(group.days.items())),
+        "- Human messages by hour: " + ", ".join(f"{h:02d}h {n}" for h, n in sorted(group.hours.items())),
+        "",
+    ]
+
+
+def report(totals):
+    """The whole report as text. Groups are numbered; nothing in it names a person or a chat."""
+    days = [day for group in totals.groups.values() for day in group.days]
+    lines = ["# Kopitiam log stats (counts only; group and person names removed)", ""]
+    lines += [f"Log span: {min(days)} to {max(days)}" if days else "No chat lines.", ""]
+    for number, group in enumerate(totals.groups.values(), start=1):
+        lines += group_report(number, group)
+    human = len(totals.human_lengths)
+    lines += [
+        "## All groups",
+        f"- Average length: human {average(totals.human_lengths)} chars, bot {average(totals.bot_lengths)} chars",
+        f"- Human messages within 10 min after a bot message: {totals.human_after_bot} of {human}",
+        "- Why bots replied (reason counts): " + ", ".join(f"{k} {v}" for k, v in totals.reasons.most_common()),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def main(paths):
+    lines = []
+    for path in paths:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines += f.read().splitlines()
+    sys.stdout.write(report(collect(lines)))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

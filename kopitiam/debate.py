@@ -173,6 +173,8 @@ class DebateMixin:
                     text = self.reply(bot, chat_id, instruction, direct=True)
                     if (bot, instruction) == plan.verdict:
                         verdict_text = text
+            if verdict_text:
+                log.info("Chat %s | debate finished", chat_id)  # tools/log_stats.py counts this line
             if plan.poll and verdict_text:
                 with self.lock:
                     self.send_poll(self.auntie, chat_id, *plan.poll)

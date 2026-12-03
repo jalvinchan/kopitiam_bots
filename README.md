@@ -245,6 +245,10 @@ mv state.json* data/ 2>/dev/null
 
 Without this the relay starts with empty history and notes, because it only reads `data/state.json`. The old `kopitiam.py` file is gone; start the relay with `python -m kopitiam` (`restart.sh` does this). If you use launchd, change the last `ProgramArguments` entry to `-m` and `kopitiam` (see above).
 
+## Stats
+
+`python tools/log_stats.py logs/kopitiam.log*` prints counts only (no names, chat ids or message text): messages per group, day and hour, openers and how many a friend answered within 30 minutes, poll openers and how many got a vote, `/news` uses, debates started and finished, and why characters replied. "Poll openers voted", "debates finished" and answers by photo or sticker need log lines the relay writes from this version on.
+
 ## Tests
 
 ```
