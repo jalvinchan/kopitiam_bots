@@ -31,10 +31,10 @@ SUN = datetime(2026, 11, 29, 14, 5, tzinfo=ZoneInfo("Asia/Singapore"))
 
 def test_history_line_with_time_renders_time_prefix():
     h = History()
-    line = h.add(-1, "Sam", "going Yunnan", SUN)
-    assert line == ["Sam", "going Yunnan", "Sun 29 Nov 2:05 pm"]
+    line = h.add(-1, "Sam", "going Atlantis", SUN)
+    assert line == ["Sam", "going Atlantis", "Sun 29 Nov 2:05 pm"]
     line[0] = "Sam (replying to Lee)"  # callers change the label later
-    assert h.render(-1) == "[Sun 29 Nov 2:05 pm] Sam (replying to Lee): going Yunnan"
+    assert h.render(-1) == "[Sun 29 Nov 2:05 pm] Sam (replying to Lee): going Atlantis"
     assert h.render_buffer(-1) == h.render(-1)
 
 
@@ -252,11 +252,12 @@ def test_notes_update_asks_for_more_tokens_than_a_chat_reply(monkeypatch):
 def test_notes_prompt_asks_for_dates_on_new_facts(monkeypatch):
     relay, _ = make_relay(monkeypatch, {})
     prompts = []
-    relay.complete = lambda model, system, prompt, max_tokens=None: prompts.append(prompt) or "Sam going Yunnan (said 29 Nov)"
-    relay.history.add(-1, "Sam", "going Yunnan", SUN)
+    relay.complete = lambda model, system, prompt, max_tokens=None: prompts.append(prompt) or "Sam going Atlantis (said 29 Nov)"
+    relay.history.add(-1, "Sam", "going Atlantis", SUN)
     relay.update_notes(-1)
-    assert "[Sun 29 Nov 2:05 pm] Sam: going Yunnan" in prompts[0]
-    assert "(said 29 Nov)" in prompts[0] and "Keep the dates" in prompts[0]
+    assert "[Sun 29 Nov 2:05 pm] Sam: going Atlantis" in prompts[0]
+    assert "like: FakeName going to Atlantis (said 1 Jan)." in prompts[0]  # the example is clearly made up
+    assert "(said 1 Jan)" in prompts[0] and "Keep the dates" in prompts[0]
     assert "If a line has no time, write the fact without a date." in prompts[0]
 
 

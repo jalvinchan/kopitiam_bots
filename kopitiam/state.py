@@ -25,7 +25,7 @@ def time_label(when):
 
 
 def render_line(line):
-    """'[Sun 29 Nov 2:05 pm] fy: text', or 'fy: text' for a line without time."""
+    """'[Sun 29 Nov 2:05 pm] FakeName: text', or 'FakeName: text' for a line without time."""
     who, text, *when = line
     return f"[{when[0]}] {who}: {text}" if when else f"{who}: {text}"
 
@@ -179,7 +179,7 @@ class MemoryMixin:
                 f"Write at most {self.memory_max_lines} short lines, one fact per line, in your own voice. "
                 "Use only facts that people said in the chat; never guess. "
                 "End each NEW fact with the date it was said, taken from the chat line time, "
-                "like: fy going Yunnan (said 29 Nov). Keep the dates on the notes you keep. "
+                "like: FakeName going to Atlantis (said 1 Jan). Keep the dates on the notes you keep. "
                 "If a line has no time, write the fact without a date. "
                 f"Drop old or unimportant notes to stay within {self.memory_max_lines} lines. "
                 "Never note anything sensitive: health, home address, or money details. "
