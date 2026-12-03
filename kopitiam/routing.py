@@ -1,12 +1,9 @@
-"""Who replies: names and mentions, jump-in, reply chains, openers, daily counters and call caps."""
+"""Who replies: names and mentions, jump-in, reply chains, daily counters and call caps."""
 
 import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime, time as dtime, timedelta
-
-from .characters import part_of_day
-from .llm import LENGTH_RULE
+from datetime import datetime, timedelta
 
 log = logging.getLogger("kopitiam")
 
@@ -126,38 +123,6 @@ class DailyCounter:
 
     def add(self, key):
         self.counts[key] = (self.now().date(), self.get(key) + 1)
-
-
-def parse_active_hours(text):
-    """'08:00-23:00' -> (time(8, 0), time(23, 0))."""
-    start, end = (dtime.fromisoformat(part.strip()) for part in text.split("-"))
-    return start, end
-
-
-def should_open(now, last_activity, quiet_hours, active_hours, opened_today, max_per_day):
-    """True if a group has been quiet long enough, it is daytime, and the daily limit is not reached."""
-    start, end = active_hours
-    return (
-        opened_today < max_per_day
-        and start <= now.time() < end
-        and now - last_activity >= timedelta(hours=quiet_hours)
-    )
-
-
-def opener_instruction(now):
-    """Instruction for a character who starts a chat; hints at what fits the time of day."""
-    part = part_of_day(now)
-    if now.weekday() == 4 and now.hour >= 18:
-        fit = "It is Friday night: weekend plans or going out fit."
-    elif part == "morning":
-        fit = "It is morning: a morning greeting fits."
-    elif part == "lunchtime":
-        fit = "It is lunchtime: lunch or lunch gossip fits."
-    elif part == "afternoon":
-        fit = "It is afternoon: a tea-time or after-lunch chat fits."
-    else:
-        fit = "It is evening: dinner or end-of-day chat fits."
-    return f"The chat has been quiet; start a conversation. {fit} Speak to the whole group, not to one person. {LENGTH_RULE}"
 
 
 def message_key(msg):

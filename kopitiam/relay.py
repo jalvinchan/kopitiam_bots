@@ -16,14 +16,15 @@ from .ask_box import AskBoxes
 from .debate import DebateMixin, parse_debate
 from .menu import MenuMixin
 from .news import NewsMixin, parse_news
+from .openers import OpenerMixin, parse_active_hours
 from .config import STATE_PATH
 from .llm import LlmMixin, NetworkError
 from .picker import PickerBook
 from .picker_relay import PickerMixin, load_topics
 from .polling import PollMixin
 from .routing import (
-    Budget, ClosedNotices, DailyCounter, message_key, opener_instruction, parse_active_hours,
-    decide_responders, is_command, pick_reaction, reply_reason, run_chain, should_open,
+    Budget, ClosedNotices, DailyCounter, message_key,
+    decide_responders, is_command, pick_reaction, reply_reason, run_chain,
 )
 from .state import History, MemoryMixin, load_state, save_state
 
@@ -32,7 +33,7 @@ log = logging.getLogger("kopitiam")
 SLEEP_EMOJI = "😴"  # reaction in place of a closed line when one was said recently
 
 
-class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, MemoryMixin, PollMixin):
+class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, MenuMixin, LlmMixin, MemoryMixin, PollMixin):
     def __init__(self, config, bots, provider, api_key, state_path=STATE_PATH):
         s = config["settings"]
         self.allowed = set(s["allowed_chat_ids"])
@@ -373,23 +374,6 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, MenuMixin, LlmMixin, 
                     self.maybe_open(chat_id)
                 except Exception as e:
                     log.warning("Opener error: %s", type(e).__name__)
-
-    def maybe_open(self, chat_id):
-        with self.lock:
-            now = self.now()
-            if not should_open(
-                now, self.last_activity[chat_id], self.quiet_hours, self.active_hours,
-                self.opener_counts.get(chat_id), self.openers_per_day,
-            ) or self.budget.remaining(chat_id) < 1:
-                return
-            self.opener_counts.add(chat_id)
-            self.last_activity[chat_id] = now  # spaces out tries if the call fails
-            turn = self.next_opener.get(chat_id, 0)
-            self.next_opener[chat_id] = turn + 1
-            bot = self.bots[turn % len(self.bots)]
-            log.info("Chat %s | %s starts a chat", chat_id, bot.name)
-            instructions = [opener_instruction(now)]  # only the first speaker opens; chained replies are normal
-            run_chain([bot], self.bots, lambda b: self.reply(b, chat_id, instructions.pop() if instructions else None), self.max_chain)
 
     def send_poll(self, bot, chat_id, question, options):
         log.info("Chat %s | %s poll: %r %r", chat_id, bot.name, question, options)

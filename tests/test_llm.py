@@ -1,7 +1,6 @@
 """Tests for kopitiam: llm. No network."""
 
 import re
-from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,7 +10,7 @@ import pytest
 from kopitiam.ask import ask_instruction
 from kopitiam.debate import turn_instruction
 from kopitiam.llm import LENGTH_RULE, REPEAT_REMINDER, NetworkError, pick_provider, with_retries
-from kopitiam.routing import opener_instruction, reply_reason
+from kopitiam.routing import reply_reason
 from helpers import K, A, L, make_relay
 
 
@@ -123,10 +122,6 @@ def test_normal_reply_has_the_word_limit_and_an_instructed_one_does_not(monkeypa
     relay.generate(bot, -1, ask_instruction("a fact"))
     assert seen[0].splitlines()[-2] == f"{REPEAT_REMINDER} {LENGTH_RULE}"
     assert all(LENGTH_RULE not in prompt and REPEAT_REMINDER in prompt for prompt in seen[1:])
-
-
-def test_opener_instruction_has_the_word_limit():
-    assert LENGTH_RULE in opener_instruction(datetime(2026, 11, 26, 12, 0))
 
 
 def test_persona_files_give_no_line_counts_that_disagree_with_the_word_limit():

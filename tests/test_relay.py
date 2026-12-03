@@ -4,7 +4,7 @@ import random
 import pytest
 from types import SimpleNamespace
 from datetime import datetime, timedelta
-from kopitiam.routing import decide_responders, reply_reason, pick_reaction, parse_active_hours, should_open, opener_instruction, chain_targets
+from kopitiam.routing import decide_responders, reply_reason, pick_reaction, chain_targets
 from kopitiam.characters import now_line, part_of_day, reply_label
 from helpers import K, A, L, BOTS, FixedRng, names, make_relay, debate_relay, debate_update
 
@@ -272,71 +272,6 @@ def test_no_reaction_when_switched_off_or_a_bot_replies(monkeypatch):
         assert calls == []
 
 
-# --- characters start chats ---
-
-HOURS = parse_active_hours("08:00-23:00")
-
-
-def test_should_open_needs_quiet_daytime_and_room_under_limit():
-    from datetime import time
-
-    assert HOURS == (time(8, 0), time(23, 0))
-    noon = datetime(2026, 11, 26, 12, 0)
-    long_ago, recent = noon - timedelta(hours=3), noon - timedelta(hours=2, minutes=59)
-    assert should_open(noon, long_ago, 3, HOURS, 0, 3)
-    assert not should_open(noon, recent, 3, HOURS, 0, 3)
-    assert not should_open(noon, long_ago, 3, HOURS, 3, 3)
-    assert not should_open(noon.replace(hour=7, minute=59), long_ago, 3, HOURS, 0, 3)
-    assert not should_open(noon.replace(hour=23), long_ago, 3, HOURS, 0, 3)
-
-
-def test_opener_instruction_fits_time_of_day():
-    thursday, friday = datetime(2026, 11, 26), datetime(2026, 11, 27)
-    assert "morning" in opener_instruction(thursday.replace(hour=9))
-    assert "lunch" in opener_instruction(thursday.replace(hour=12))
-    assert "afternoon" in opener_instruction(thursday.replace(hour=15))
-    assert "evening" in opener_instruction(thursday.replace(hour=20))
-    assert "Friday night" in opener_instruction(friday.replace(hour=20))
-    assert "evening" in opener_instruction(thursday.replace(hour=20)) and "quiet" in opener_instruction(thursday)
-
-
-def opener_relay(monkeypatch, now, **extra):
-    relay, _ = make_relay(monkeypatch, {}, daily_call_cap=5, **extra)
-    relay.clock = lambda tz: now[0].replace(tzinfo=tz)  # naive test times become local times
-    relay.last_activity = {-1: relay.now() - timedelta(hours=4)}
-    spoken = []
-
-    def fake_reply(bot, chat_id, instruction=None):
-        spoken.append((bot.name, instruction))
-        relay.last_activity[chat_id] = relay.now()
-        return "hi"  # names nobody, so no chain
-
-    monkeypatch.setattr(relay, "reply", fake_reply)
-    return relay, spoken
-
-
-def test_opener_posts_once_with_instruction_and_respects_daily_limit(monkeypatch):
-    now = [datetime(2026, 11, 26, 12, 0)]
-    relay, spoken = opener_relay(monkeypatch, now, openers_per_day=2)
-    relay.maybe_open(-1)
-    assert len(spoken) == 1 and "lunch" in spoken[0][1]
-    relay.maybe_open(-1)  # chat is not quiet any more
-    assert len(spoken) == 1
-    for _ in range(3):
-        now[0] += timedelta(hours=4) if now[0].hour < 18 else timedelta(minutes=1)
-        relay.last_activity[-1] = relay.now() - timedelta(hours=4)
-        relay.maybe_open(-1)
-    assert len(spoken) == 2  # limit 2 per day
-
-
-def test_opener_skips_when_daily_cap_is_used_up(monkeypatch):
-    now = [datetime(2026, 11, 26, 12, 0)]
-    relay, spoken = opener_relay(monkeypatch, now)
-    relay.budget.calls[-1] = relay.budget.daily_cap
-    relay.maybe_open(-1)
-    assert spoken == []
-
-
 def test_instruction_reaches_the_prompt(monkeypatch):
     relay, _ = make_relay(monkeypatch, {})
     seen = []
@@ -479,16 +414,6 @@ def test_late_copy_reply_does_not_add_a_second_answerer_when_a_name_decided(monk
     late = {"message": dict(first["message"], reply_to_message={"from": {"id": L.bot_id}, "text": "x"})}
     relay.handle_update(late, A)
     assert sent == ["Kaypoh"]
-
-
-def test_openers_take_turns(monkeypatch):
-    relay, sent = make_relay(monkeypatch, {"Kaypoh": "k", "Auntie": "a", "Ah Lian": "l"})
-    relay.active_hours = (datetime.min.time(), datetime.max.time())
-    relay.openers_per_day = 99
-    for _ in range(4):
-        relay.last_activity[-1] = relay.now() - timedelta(hours=9)
-        relay.maybe_open(-1)
-    assert sent == ["Kaypoh", "Auntie", "Ah Lian", "Kaypoh"]
 
 
 def test_prompt_has_names_not_handles_and_the_local_time(monkeypatch):
