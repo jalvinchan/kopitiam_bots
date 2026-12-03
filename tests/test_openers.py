@@ -6,7 +6,8 @@ from types import SimpleNamespace
 import pytest
 
 from kopitiam.llm import LENGTH_RULE
-from kopitiam.openers import load_poll_questions, opener_instruction, parse_active_hours, poll_options, should_open
+from kopitiam.telegram import TelegramError
+from kopitiam.openers import is_in_group, load_poll_questions, opener_instruction, parse_active_hours, poll_options, should_open
 from helpers import BOTS, FixedRng, debate_relay, human_update, make_relay
 
 
@@ -206,6 +207,8 @@ def poll_relay(monkeypatch, now, chance=1.0, members=("Ali", "Mei"), **extra):
     polls = []
 
     def call(method, **params):
+        if method == "getChatMember":
+            return {"status": "member"}
         polls.append((method, params))
         return {"message_id": len(polls), "date": 1, "poll": {"id": f"p{len(polls)}"}}
 
@@ -325,3 +328,43 @@ def test_a_failed_poll_is_not_logged_as_a_started_chat(monkeypatch, caplog):
     fail_polls(relay)
     relay.maybe_open(-1)
     assert not any("starts a chat" in message for message in caplog.messages)
+
+
+@pytest.mark.parametrize("member, here", [
+    ({"status": "creator"}, True), ({"status": "administrator"}, True), ({"status": "member"}, True),
+    ({"status": "restricted", "is_member": True}, True), ({"status": "restricted", "is_member": False}, False),
+    ({"status": "left"}, False), ({"status": "kicked"}, False),
+])
+def test_is_in_group(member, here):
+    assert is_in_group(member) is here
+
+
+def member_answers(relay, answers):
+    """getChatMember answers by user id (an exception is raised); other calls work as before."""
+    working = relay.api[BOTS[0].id].call
+
+    def call(method, **params):
+        if method != "getChatMember":
+            return working(method, **params)
+        answer = answers[params["user_id"]]
+        if isinstance(answer, Exception):
+            raise answer
+        return {"status": answer}
+
+    relay.api = {bot.id: SimpleNamespace(call=call) for bot in BOTS}
+
+
+def test_a_poll_never_names_a_friend_who_left_and_forgets_them(monkeypatch):
+    relay, _, polls = poll_relay(monkeypatch, [datetime(2026, 11, 26, 9, 0)], members=("Ali", "Mei", "Zed", "Rae"))
+    member_answers(relay, {0: "member", 1: "left", 2: TelegramError("getChatMember: user not found"), 3: "member"})
+    relay.maybe_open(-1)
+    assert polls[0][1]["options"] == [{"text": "Ali"}, {"text": "Rae"}]
+    assert relay.members[-1] == {"0": "Ali", "2": "Zed", "3": "Rae"}  # an error proves nothing: kept, not named
+
+
+@pytest.mark.parametrize("gone", ["kicked", OSError("network down")])
+def test_the_opener_is_text_when_under_two_friends_are_confirmed(monkeypatch, gone):
+    relay, spoken, polls = poll_relay(monkeypatch, [datetime(2026, 11, 26, 9, 0)])
+    member_answers(relay, {0: "member", 1: gone})
+    relay.maybe_open(-1)
+    assert polls == [] and len(spoken) == 1

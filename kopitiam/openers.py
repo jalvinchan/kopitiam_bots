@@ -7,6 +7,7 @@ from .characters import part_of_day
 from .config import HERE
 from .llm import LENGTH_RULE
 from .picker import parse_topics
+from .telegram import TelegramError
 
 log = logging.getLogger("kopitiam")
 
@@ -29,6 +30,12 @@ def poll_options(members, rng):
     if len(names) < 2:
         return None
     return rng.sample(names, MAX_POLL_OPTIONS) if len(names) > MAX_POLL_OPTIONS else names
+
+
+def is_in_group(member):
+    """True if a getChatMember answer is for someone who is in the group now."""
+    status = member.get("status")
+    return status in ("creator", "administrator", "member") or (status == "restricted" and bool(member.get("is_member")))
 
 
 LATEST_END = dtime(23, 59)
@@ -81,10 +88,32 @@ def opener_instruction(now):
 class OpenerMixin:
     """Relay methods for openers. The relay's timer calls maybe_open every minute."""
 
-    def plan_opener_poll(self, chat_id):
+    def present_members(self, bot, chat_id):
+        """{user id: name} of the known friends Telegram says are in the group now. A friend who is gone is
+        forgotten (also one who left before this check existed). One Telegram cannot tell about is only left out."""
+        present = {}
+        for user_id, name in list(self.members.get(chat_id, {}).items()):
+            try:
+                member = self.api[bot.id].call("getChatMember", chat_id=chat_id, user_id=int(user_id))
+            except TelegramError as e:
+                log.warning("Cannot check a group member: %s", e)
+                continue
+            except Exception as e:  # the network is down: do not try the others
+                log.warning("Cannot check the group members: %s", type(e).__name__)
+                return {}
+            if is_in_group(member):
+                present[user_id] = name
+            else:
+                del self.members[chat_id][user_id]
+                self.save()
+        return present
+
+    def plan_opener_poll(self, bot, chat_id):
         """(question, options) when this opener is a poll instead of text, else None."""
-        options = poll_options(self.members.get(chat_id, {}), self.rng)
-        if not options or not self.opener_questions or self.rng.random() >= self.opener_poll_chance:
+        if not self.opener_questions or len(self.members.get(chat_id, {})) < 2 or self.rng.random() >= self.opener_poll_chance:
+            return None
+        options = poll_options(self.present_members(bot, chat_id), self.rng)
+        if not options:
             return None
         asked = self.asked_questions.setdefault(chat_id, set())
         fresh = [q for q in self.opener_questions if q not in asked]
@@ -146,7 +175,7 @@ class OpenerMixin:
             turn = self.next_opener.get(chat_id, 0)
             self.next_opener[chat_id] = turn + 1
             bot = self.bots[turn % len(self.bots)]
-            poll = self.plan_opener_poll(chat_id)
+            poll = self.plan_opener_poll(bot, chat_id)
             if poll:
                 self.open_with_poll(bot, chat_id, *poll)
             else:
