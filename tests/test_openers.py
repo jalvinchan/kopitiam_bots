@@ -7,7 +7,7 @@ import pytest
 
 from kopitiam.llm import LENGTH_RULE
 from kopitiam.openers import load_poll_questions, opener_instruction, parse_active_hours, poll_options, should_open
-from helpers import BOTS, FixedRng, human_update, make_relay
+from helpers import BOTS, FixedRng, debate_relay, human_update, make_relay
 
 
 # --- characters start chats ---
@@ -213,6 +213,18 @@ def poll_relay(monkeypatch, now, chance=1.0, members=("Ali", "Mei"), **extra):
     return relay, spoken, polls
 
 
+def fail_polls(relay):
+    """sendPoll fails; other Telegram calls still work."""
+    working = relay.api[BOTS[0].id].call
+
+    def call(method, **params):
+        if method == "sendPoll":
+            raise RuntimeError("down")
+        return working(method, **params)
+
+    relay.api = {bot.id: SimpleNamespace(call=call) for bot in BOTS}
+
+
 def vote(poll_id, option_ids=(0,)):
     return {"poll_answer": {"poll_id": poll_id, "user": {"id": 7, "is_bot": False}, "option_ids": list(option_ids)}}
 
@@ -269,7 +281,7 @@ def test_poll_questions_do_not_repeat_until_all_were_asked(monkeypatch):
 def test_a_failed_poll_does_not_wait_for_a_vote(monkeypatch):
     now = [datetime(2026, 11, 26, 9, 0)]
     relay, _, _ = poll_relay(monkeypatch, now)
-    relay.api = {}  # every Telegram call fails
+    fail_polls(relay)
     relay.maybe_open(-1)
     assert relay.waiting_openers == {} and relay.opener_polls == {} and relay.history.render(-1) == ""
 
@@ -289,3 +301,27 @@ def test_no_character_follows_on_an_opener_that_names_one(monkeypatch):
     monkeypatch.setattr(relay, "reply", lambda bot, chat_id, instruction=None: spoken.append(bot.name) or "Auntie, Ah Lian, eh?")
     relay.maybe_open(-1)
     assert spoken == ["Kaypoh"]
+
+
+@pytest.mark.parametrize("telegram_works", [False, True])
+def test_a_text_opener_counts_only_when_telegram_took_it(monkeypatch, caplog, telegram_works):
+    caplog.set_level("INFO", logger="kopitiam")
+    now = [datetime(2026, 11, 26, 12, 0)]
+    relay, calls = debate_relay(monkeypatch)  # the real reply() and send()
+    relay.clock = lambda tz: now[0].replace(tzinfo=tz)
+    relay.last_activity = {-1: relay.now() - timedelta(hours=4)}
+    relay.generate = lambda *a, **k: "morning all"
+    if not telegram_works:
+        relay.api = {}  # every send fails
+    relay.maybe_open(-1)
+    assert (-1 in relay.waiting_openers) is telegram_works
+    assert ("Chat -1 | Kaypoh starts a chat" in caplog.messages) is telegram_works
+    assert ("morning all" in relay.history.render(-1)) is telegram_works
+
+
+def test_a_failed_poll_is_not_logged_as_a_started_chat(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="kopitiam")
+    relay, _, _ = poll_relay(monkeypatch, [datetime(2026, 11, 26, 9, 0)])
+    fail_polls(relay)
+    relay.maybe_open(-1)
+    assert not any("starts a chat" in message for message in caplog.messages)

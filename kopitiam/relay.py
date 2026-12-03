@@ -300,7 +300,8 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, SignsMix
     # -- one reply ---------------------------------------------------------
 
     def reply(self, bot, chat_id, instruction=None, direct=False, record=None):
-        """One LLM reply. Returns its text, or None (cap reached, or the call failed).
+        """One LLM reply. Returns its text, or None (cap reached, the call failed, or Telegram did not take the message:
+        a line nobody saw does not go in the history).
         A failed call on a direct message or command says the character's failed line, except on a network error:
         then nothing is posted (the network is down, and a late "say again?" only confuses). /ask is the exception
         on purpose: the owner typed a command, so its caller still posts ASK_FAILED_LINE when this returns None.
@@ -321,7 +322,8 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, SignsMix
             if direct:
                 self.say_fixed(bot, chat_id, bot.failed_line)
             return None
-        self.send(bot, chat_id, text)
+        if not self.send(bot, chat_id, text):
+            return None
         self.history.add(chat_id, bot.name, text, self.now())
         self.last_activity[chat_id] = self.now()
         self.save()
@@ -366,8 +368,11 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, SignsMix
         self.save()
 
     def send(self, bot, chat_id, text):
+        """Post a message. False if Telegram did not take it."""
         log.info("Chat %s | %s: %r", chat_id, bot.name, text)
         try:
             self.api[bot.id].call("sendMessage", chat_id=chat_id, text=text)
         except Exception as e:
             log.warning("%s send error: %s", bot.name, type(e).__name__)
+            return False
+        return True

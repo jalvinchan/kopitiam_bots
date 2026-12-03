@@ -97,6 +97,7 @@ class OpenerMixin:
         sent = self.send_poll(bot, chat_id, question, options)
         if not sent:
             return
+        log.info("Chat %s | %s starts a chat with a poll", chat_id, bot.name)  # only once sent: log_stats counts it
         self.asked_questions[chat_id].add(question)
         self.waiting_openers[chat_id] = self.now()
         self.opener_polls[sent["poll"]["id"]] = chat_id
@@ -105,7 +106,8 @@ class OpenerMixin:
 
     def open_with_text(self, bot, chat_id, now):
         # No other character follows on, even if named: the room is left to the friends.
-        if self.reply(bot, chat_id, opener_instruction(now)):
+        if self.reply(bot, chat_id, opener_instruction(now)):  # None: nothing was posted
+            log.info("Chat %s | %s starts a chat", chat_id, bot.name)  # only once sent: log_stats counts it
             self.waiting_openers[chat_id] = self.now()
 
     def handle_poll_answer(self, answer):
@@ -145,7 +147,6 @@ class OpenerMixin:
             self.next_opener[chat_id] = turn + 1
             bot = self.bots[turn % len(self.bots)]
             poll = self.plan_opener_poll(chat_id)
-            log.info("Chat %s | %s starts a chat%s", chat_id, bot.name, " with a poll" if poll else "")
             if poll:
                 self.open_with_poll(bot, chat_id, *poll)
             else:
