@@ -188,3 +188,8 @@ def test_a_group_without_its_own_hours_uses_the_default(monkeypatch):
     relay, spoken = opener_relay(monkeypatch, now, group_active_hours={"-2": "21:00-23:59"})
     relay.maybe_open(-1)
     assert spoken == []
+
+
+def test_opener_instruction_may_pick_up_a_note_about_a_friend_without_reusing_a_tease():
+    instruction = opener_instruction(datetime(2026, 11, 26, 12, 0))
+    assert "remember something about a friend" in instruction and "Never reuse a tease" in instruction

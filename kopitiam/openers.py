@@ -31,6 +31,13 @@ def should_open(now, last_activity, quiet_hours, active_hours, opened_today, max
     )
 
 
+# The notes about the friends are already in every request.
+FRIENDS_HINT = (
+    "Better still, if you remember something about a friend (a plan, an interest, something coming up), "
+    "pick that up instead, in a friendly way. Never reuse a tease or remark about them."
+)
+
+
 def opener_instruction(now):
     """Instruction for a character who starts a chat; hints at what fits the time of day."""
     part = part_of_day(now)
@@ -44,7 +51,10 @@ def opener_instruction(now):
         fit = "It is afternoon: a tea-time or after-lunch chat fits."
     else:
         fit = "It is evening: dinner or end-of-day chat fits."
-    return f"The chat has been quiet; start a conversation. {fit} Speak to the whole group, not to one person. {LENGTH_RULE}"
+    return (
+        f"The chat has been quiet; start a conversation. {fit} {FRIENDS_HINT} "
+        f"Speak to the whole group, so that anyone can answer. {LENGTH_RULE}"
+    )
 
 
 class OpenerMixin:
