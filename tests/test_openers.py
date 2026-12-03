@@ -8,7 +8,7 @@ import pytest
 from kopitiam.llm import LENGTH_RULE
 from kopitiam.relay import Relay
 from kopitiam.telegram import TelegramError
-from kopitiam.openers import is_in_group, load_poll_questions, opener_instruction, parse_active_hours, poll_options, should_open
+from kopitiam.openers import OWN_TOPIC_RULE, is_in_group, load_poll_questions, opener_instruction, parse_active_hours, poll_options, should_open
 from helpers import BOTS, FixedRng, debate_relay, human_update, make_relay
 
 
@@ -311,6 +311,18 @@ def test_no_character_follows_on_an_opener_that_names_one(monkeypatch):
     monkeypatch.setattr(relay, "reply", lambda bot, chat_id, instruction=None: spoken.append(bot.name) or "Auntie, Ah Lian, eh?")
     relay.maybe_open(-1)
     assert spoken == ["Kaypoh"]
+
+
+def test_an_opener_is_told_not_to_answer_another_character(monkeypatch):
+    relay, calls = debate_relay(monkeypatch)  # the real reply() and generate()
+    relay.clock = lambda tz: datetime(2026, 11, 26, 12, 0, tzinfo=tz)
+    relay.history.add(-1, "Auntie", "(poll) Who is more likely to bring an umbrella?")
+    prompts = []
+    relay.complete = lambda model, system, prompt: prompts.append(prompt) or "Auntie, your poll very suspicious"
+    relay.last_activity = {-1: relay.now() - timedelta(hours=4)}
+    relay.maybe_open(-1)
+    assert OWN_TOPIC_RULE in prompts[0]
+    assert [m for _, m, _ in calls] == ["sendMessage"]  # the opener only, even when it names a character
 
 
 @pytest.mark.parametrize("telegram_works", [False, True])

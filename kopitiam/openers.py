@@ -67,6 +67,13 @@ FRIENDS_HINT = (
     "Never raise anything private or upsetting about a friend (break-up, job, health, family)."
 )
 
+# The chat above can end with another character's opener or poll that no friend wrote about. Without this the
+# model answers it, and the characters talk among themselves.
+OWN_TOPIC_RULE = (
+    "Open a topic of your own, for the human friends. Do not answer, comment on or continue anything another "
+    "character wrote above, also not their question, opener or poll, and do not name another character."
+)
+
 
 def opener_instruction(now):
     """Instruction for a character who starts a chat; hints at what fits the time of day."""
@@ -82,7 +89,7 @@ def opener_instruction(now):
     else:
         fit = "It is evening: dinner or end-of-day chat fits."
     return (
-        f"The chat has been quiet; start a conversation. {fit} {FRIENDS_HINT} "
+        f"The chat has been quiet; start a conversation. {fit} {FRIENDS_HINT} {OWN_TOPIC_RULE} "
         f"Speak to the whole group, so that anyone can answer. {LENGTH_RULE}"
     )
 
