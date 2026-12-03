@@ -143,7 +143,7 @@ The relay writes `logs/kopitiam.log` in the project folder (and to the console).
 
 ## State
 
-The relay saves each group's recent history the first names of people who have spoken and any unanswered opener to `data/state.json` in the project folder, and reloads it at start-up. A missing or broken file means an empty start (a warning goes to the log). It holds your friends' messages, so keep it private. It is gitignored. Delete it to reset.
+The relay saves each group's recent history, the first names of people who have spoken and any unanswered opener to `data/state.json` in the project folder, and reloads it at start-up. A missing or broken file means an empty start (a warning goes to the log). It holds your friends' messages, so keep it private. It is gitignored. Delete it to reset.
 
 ## Fun features
 
