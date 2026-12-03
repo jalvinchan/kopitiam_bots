@@ -72,3 +72,11 @@ def test_a_bad_update_does_not_stop_the_rest_of_the_batch(monkeypatch, caplog):
     assert run(relay, 2) == 6
     assert handled == [4, 5] and offsets == [None, 6]
     assert "Kaypoh update error: ValueError" in caplog.text and "polling fails" not in caplog.text
+
+
+def test_get_updates_asks_for_poll_answers(monkeypatch):
+    relay, _ = make_relay(monkeypatch, {})
+    asked = []
+    relay.api = {K.id: SimpleNamespace(call=lambda method, **params: asked.append((method, params)) or [])}
+    relay.poll_once(K, None, Outage())
+    assert asked == [("getUpdates", {"timeout": 30, "allowed_updates": ["message", "callback_query", "poll_answer"]})]
