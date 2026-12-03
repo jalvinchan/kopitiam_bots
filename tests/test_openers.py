@@ -2,6 +2,8 @@
 
 from datetime import datetime, timedelta
 
+import pytest
+
 from kopitiam.llm import LENGTH_RULE
 from kopitiam.openers import opener_instruction, parse_active_hours, should_open
 from helpers import make_relay
@@ -84,3 +86,29 @@ def test_openers_take_turns(monkeypatch):
 
 def test_opener_instruction_has_the_word_limit():
     assert LENGTH_RULE in opener_instruction(datetime(2026, 11, 26, 12, 0))
+
+
+def media_update(at, kind="photo", is_bot=False):
+    """A message with no text, sent at `at` (an aware datetime)."""
+    return {"message": {"message_id": 90, "date": int(at.timestamp()), kind: {}, "chat": {"id": -1, "type": "group"},
+                        "from": {"id": 7, "is_bot": is_bot, "first_name": "Ali"}}}
+
+
+@pytest.mark.parametrize("kind", ["photo", "sticker", "voice"])
+def test_a_message_without_text_counts_as_activity(monkeypatch, kind):
+    now = [datetime(2026, 11, 26, 12, 0)]
+    relay, spoken = opener_relay(monkeypatch, now)
+    sent_at = relay.now()
+    for _ in range(3):  # every bot's poller gets it
+        relay.handle_update(media_update(sent_at, kind))
+    assert relay.last_activity[-1] == sent_at
+    relay.maybe_open(-1)
+    assert spoken == [] and relay.history.render(-1) == ""
+
+
+def test_a_bots_message_without_text_is_not_activity(monkeypatch):
+    now = [datetime(2026, 11, 26, 12, 0)]
+    relay, _ = opener_relay(monkeypatch, now)
+    before = relay.last_activity[-1]
+    relay.handle_update(media_update(relay.now(), is_bot=True))
+    assert relay.last_activity[-1] == before

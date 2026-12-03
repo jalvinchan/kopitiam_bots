@@ -126,7 +126,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, MenuMixi
             self.handle_callback(update["callback_query"], poller)
             return
         msg = update.get("message")
-        if not msg or not msg.get("text"):
+        if not msg:
             return
         chat = msg["chat"]
         chat_id = chat["id"]
@@ -137,6 +137,10 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, MenuMixi
             return
         sender = msg.get("from") or {}
         if sender.get("is_bot"):
+            return
+        if not msg.get("text"):  # a photo, sticker, voice note...: nothing to answer, but the group is not quiet
+            with self.lock:
+                self.note_human_activity(chat_id)
             return
         with self.lock:
             key = message_key(msg)
@@ -162,7 +166,7 @@ class Relay(AskMixin, NewsMixin, DebateMixin, PickerMixin, OpenerMixin, MenuMixi
                 self.boss_names[sender["id"]] = sender["first_name"]
             name = sender.get("first_name") or sender.get("username") or "Someone"
             record["name"] = name
-            self.last_activity[chat_id] = self.now()
+            self.note_human_activity(chat_id)
             self.members.setdefault(chat_id, {})[str(sender.get("id"))] = name
             record["line"] = self.history.add(chat_id, reply_label(name, quoted, self.bots), msg["text"], self.message_time(msg))
             self.counts[chat_id] = self.counts.get(chat_id, 0) + 1

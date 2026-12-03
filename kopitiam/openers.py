@@ -45,6 +45,10 @@ def opener_instruction(now):
 class OpenerMixin:
     """Relay methods for openers. The relay's timer calls maybe_open every minute."""
 
+    def note_human_activity(self, chat_id):
+        """A friend did something in this group: it is not quiet."""
+        self.last_activity[chat_id] = self.now()
+
     def maybe_open(self, chat_id):
         with self.lock:
             now = self.now()
