@@ -12,7 +12,7 @@ def test_menu_content_one_short_list_with_boss_only_ask():
     from kopitiam.menu import menu_commands
     assert menu_commands({"ask", "news", "debate"}) == [
         {"command": "news", "description": "Latest headlines, Kaypoh's version"},
-        {"command": "debate", "description": "Kaypoh vs Ah Lian, you vote"},
+        {"command": "debate", "description": "Kaypoh vs Ah Lian, Auntie judges"},
         {"command": "ask", "description": "Kaypoh looks it up online (boss only)"},
     ]
     assert [c["command"] for c in menu_commands({"ask"})] == ["ask"]  # news and debate switched off

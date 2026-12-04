@@ -118,7 +118,7 @@ def test_normal_reply_has_the_word_limit_and_an_instructed_one_does_not(monkeypa
     relay.complete = lambda model, system, prompt: seen.append(prompt) or "hi"
     bot = SimpleNamespace(id="auntie", name="Auntie", model="m", persona="p", text_emojis=())
     relay.generate(bot, -1)
-    relay.generate(bot, -1, turn_instruction("kopi", "yes", first=True))
+    relay.generate(bot, -1, turn_instruction("kopi", "yes", 1, first=True))
     relay.generate(bot, -1, ask_instruction("a fact"))
     assert seen[0].splitlines()[-2] == f"{REPEAT_REMINDER} {REPLY_LENGTH_RULE}"
     assert all(LENGTH_RULE not in prompt and REPEAT_REMINDER in prompt for prompt in seen[1:])
