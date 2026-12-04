@@ -15,7 +15,7 @@ log = logging.getLogger("kopitiam")
 # In menu order. A new command must be added here too (a test checks that each "/name" parser has an entry).
 MENU_COMMANDS = [
     {"command": "news", "description": "Latest headlines, Kaypoh's version"},
-    {"command": "debate", "description": "Kaypoh vs Ah Lian, Auntie judges"},
+    {"command": "debate", "description": "Kaypoh vs Ah Lian, you vote"},
     {"command": "ask", "description": "Kaypoh looks it up online (boss only)"},
 ]
 

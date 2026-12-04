@@ -35,7 +35,7 @@ def test_is_topic(text, expected):
 
 def plan_for(topic, seed=1):
     import random
-    return build_plan(topic, K, L, A, random.Random(seed))
+    return build_plan(topic, K, L, random.Random(seed))
 
 
 def test_parse_sides():
@@ -81,7 +81,6 @@ def test_open_question_asks_each_debater_for_a_different_answer(topic):
         assert "yes" not in instruction and "AGAINST" not in instruction
         expected = "one answer of your own" if bot is first else f"a different answer from {first.name}'s"
         assert f"Your side: {expected}" in instruction
-    assert "each argued their own answer" in plan.verdict[1]
 
 
 @pytest.mark.parametrize("topic", [
@@ -144,23 +143,14 @@ def test_opening_names_who_has_which_side_and_sides_are_random():
     assert f"Kaypoh says {kaypoh_side}" in plan.opening  # the opening and the turns agree
 
 
-def test_two_sided_plan_ends_with_aunties_verdict_and_a_poll_of_the_two_sides():
-    plan = plan_for("kopi vs teh")
-    assert plan.verdict[0] is A and "host and judge" in plan.verdict[1] and "kopi vs teh" in plan.verdict[1]
-    assert plan.poll == ("Kopi or teh?", ["kopi", "teh"])
-
-
-@pytest.mark.parametrize("topic", ["kopi vs teh", "pineapple on pizza", "who will win"])
-def test_verdict_is_on_this_debate_only_and_may_be_a_draw(topic):
-    instruction = plan_for(topic).verdict[1]
-    assert "only the arguments made since your opening line" in instruction
-    assert "earlier debates does not count" in instruction and "call a draw" in instruction
+def test_two_sided_plan_has_a_poll_of_the_two_sides():
+    assert plan_for("kopi vs teh").poll == ("Kopi or teh?", ["kopi", "teh"])
 
 
 def test_one_sided_plan_is_for_against():
     plan = plan_for("pineapple on pizza")
     assert [b.name for b, _ in plan.turns] == ["Kaypoh", "Ah Lian"]
-    assert plan.verdict[0] is A and 'FOR "pineapple on pizza"' in plan.turns[0][1] + plan.turns[1][1]
+    assert 'FOR "pineapple on pizza"' in plan.turns[0][1] + plan.turns[1][1]
 
 
 @pytest.mark.parametrize("topic, yes_no", [
@@ -198,19 +188,18 @@ def test_yes_and_no_are_handed_out_at_random_and_the_whole_plan_agrees():
         yes, no = sorted(sides, key=lambda name: sides[name] != "FOR")
         assert (sides[yes], sides[no]) == ("FOR", "AGAINST")
         assert plan.opening == f"Okay, {yes} says yes, {no} says no. One round, then you all vote. Start!"
-        assert f"{yes} was for it, {no} was against it" in plan.verdict[1]
     assert len(openings) == 2
 
 
-def test_debate_runs_one_round_then_verdict_then_poll(monkeypatch):
+def test_debate_ends_with_the_poll_and_no_verdict_call_or_message(monkeypatch):
     relay, calls = debate_relay(monkeypatch)
     prompts = []
     relay.complete = lambda model, system, prompt: prompts.append(prompt) or "my side"
     relay.debating.add(-1)
     relay.run_debate(-1, plan_for("kopi vs teh"))
-    assert [(n, m) for n, m, _ in calls] == [("Kaypoh", "sendMessage"), ("Ah Lian", "sendMessage"), ("Auntie", "sendMessage"), ("Auntie", "sendPoll")]
-    assert relay.budget.calls[-1] == 3
-    assert "Open with your case" in prompts[0] and "last line" in prompts[1] and "host and judge" in prompts[2]
+    assert [(n, m) for n, m, _ in calls] == [("Kaypoh", "sendMessage"), ("Ah Lian", "sendMessage"), ("Auntie", "sendPoll")]
+    assert len(prompts) == 2 and relay.budget.calls[-1] == 2
+    assert "Open with your case" in prompts[0] and "last line" in prompts[1]
     poll = calls[-1][2]
     assert poll["question"] == "Kopi or teh?" and [o["text"] for o in poll["options"]] == ["kopi", "teh"]
     assert -1 not in relay.debating
@@ -220,17 +209,17 @@ def test_one_sided_debate_posts_a_yes_no_poll_too(monkeypatch):
     relay, calls = debate_relay(monkeypatch)
     relay.complete = lambda model, system, prompt: "ok"
     relay.run_debate(-1, plan_for("pineapple on pizza"))
-    assert [m for _, m, _ in calls] == ["sendMessage"] * 3 + ["sendPoll"]
+    assert [m for _, m, _ in calls] == ["sendMessage"] * 2 + ["sendPoll"]
     assert [o["text"] for o in calls[-1][2]["options"]] == ["Yes", "No"]
 
 
 def test_debate_stops_when_the_cap_is_reached_midway(monkeypatch):
-    relay, calls = debate_relay(monkeypatch, daily_call_cap=2)
+    relay, calls = debate_relay(monkeypatch, daily_call_cap=1)
     relay.complete = lambda model, system, prompt: "ok"
     relay.run_debate(-1, plan_for("kopi vs teh"))
-    assert [(n, m) for n, m, _ in calls] == [("Kaypoh", "sendMessage"), ("Ah Lian", "sendMessage"), ("Auntie", "sendMessage")]
+    assert [(n, m) for n, m, _ in calls] == [("Kaypoh", "sendMessage"), ("Auntie", "sendMessage")]
     assert calls[-1][2]["text"] == "auntie closed"  # then it stops: no more calls, no poll
-    assert relay.budget.calls[-1] == 2 and relay.debating == set()
+    assert relay.budget.calls[-1] == 1 and relay.debating == set()
 
 
 def test_debate_turn_that_fails_says_the_failed_line(monkeypatch):
@@ -251,15 +240,15 @@ def test_debate_command_auntie_opens_then_runs_and_second_gets_her_wait_line(mon
     assert [(n, p["text"]) for n, _, p in calls][1:] == [("Auntie", "wait lah")]
 
 
-def test_debate_refused_when_fewer_than_three_calls_left(monkeypatch):
+def test_debate_refused_when_fewer_than_two_calls_left(monkeypatch):
     relay, calls = debate_relay(monkeypatch)
     monkeypatch.setattr(relay, "run_debate", lambda chat_id, plan: None)
-    relay.budget.calls[-1] = relay.budget.daily_cap - 2
+    relay.budget.calls[-1] = relay.budget.daily_cap - 1
     relay.handle_update(debate_update(1, "/debate kopi vs teh"), K)
     assert relay.debating == set()
     assert [(n, p["text"]) for n, _, p in calls] == [("Auntie", "too tired")]
-    assert relay.budget.calls[-1] == relay.budget.daily_cap - 2  # the refusal costs no call
-    relay.budget.calls[-1] = relay.budget.daily_cap - 3
+    assert relay.budget.calls[-1] == relay.budget.daily_cap - 1  # the refusal costs no call
+    relay.budget.calls[-1] = relay.budget.daily_cap - 2
     relay.handle_update(debate_update(2, "/debate teh"), K)
     assert relay.debating == {-1}
 
@@ -287,20 +276,19 @@ def test_debate_when_closed_is_aunties_closed_line_every_time(monkeypatch):
     assert relay.debating == set()
 
 
-
-
-def test_no_poll_when_the_verdict_call_fails(monkeypatch):
-    relay, calls = debate_relay(monkeypatch)
-    relay.complete = lambda model, system, prompt: "" if "host and judge" in prompt else "ok"
+def test_debate_that_uses_the_last_two_calls_still_posts_the_poll(monkeypatch):
+    relay, calls = debate_relay(monkeypatch, daily_call_cap=2)
+    relay.complete = lambda model, system, prompt: "ok"
     relay.run_debate(-1, plan_for("kopi vs teh"))
-    assert "sendPoll" not in [m for _, m, _ in calls]
-    assert calls[-1][2]["text"] == "auntie failed"
+    assert [m for _, m, _ in calls] == ["sendMessage", "sendMessage", "sendPoll"]
 
 
-@pytest.mark.parametrize("verdict, logged", [("a draw", True), ("", False)])
-def test_debate_finished_is_logged_only_when_the_verdict_was_posted(monkeypatch, caplog, verdict, logged):
+@pytest.mark.parametrize("replies, polled", [(["ok", "ok"], True), (["", "ok"], True), (["ok", ""], True), (["", ""], False)])
+def test_poll_and_finished_log_need_at_least_one_posted_line(monkeypatch, caplog, replies, polled):
     caplog.set_level("INFO", logger="kopitiam")
-    relay, _ = debate_relay(monkeypatch)
-    relay.complete = lambda model, system, prompt: verdict if "host and judge" in prompt else "ok"
+    relay, calls = debate_relay(monkeypatch)
+    texts = iter(replies)
+    relay.complete = lambda model, system, prompt: next(texts)
     relay.run_debate(-1, plan_for("kopi vs teh"))
-    assert ("Chat -1 | debate finished" in caplog.messages) is logged
+    assert ("sendPoll" in [m for _, m, _ in calls]) is polled
+    assert ("Chat -1 | debate finished" in caplog.messages) is polled
